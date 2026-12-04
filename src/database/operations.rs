@@ -88,6 +88,7 @@ struct PullRequestRow {
     unrolled_build_pr_number: Option<PullRequestNumber>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_model_from_parts(
     id: Option<PrimaryKey>,
     repository: Option<GithubRepoName>,
