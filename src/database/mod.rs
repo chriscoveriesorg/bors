@@ -247,10 +247,9 @@ impl ApprovalStatus {
                     sha,
                 }))
             }
-            (Some(approver), Some(sha), false) => Ok(ApprovalStatus::Approved(ApprovalInfo {
-                approver,
-                sha,
-            })),
+            (Some(approver), Some(sha), false) => {
+                Ok(ApprovalStatus::Approved(ApprovalInfo { approver, sha }))
+            }
             (None, None, false) => Ok(ApprovalStatus::NotApproved),
             (approver, sha, tentative) => Err(format!(
                 "Inconsistent approval state: approver={approver:?}, sha={sha:?}, tentative={tentative}"
@@ -279,10 +278,9 @@ impl<'r> sqlx::Decode<'r, sqlx::Postgres> for ApprovalStatus {
                     sha,
                 }))
             }
-            (Some(approver), Some(sha), false) => Ok(ApprovalStatus::Approved(ApprovalInfo {
-                approver,
-                sha,
-            })),
+            (Some(approver), Some(sha), false) => {
+                Ok(ApprovalStatus::Approved(ApprovalInfo { approver, sha }))
+            }
             (None, None, false) => Ok(ApprovalStatus::NotApproved),
             (approver, sha, tentative) => Err(format!(
                 "Inconsistent approval state: approver={approver:?}, sha={sha:?}, tentative={tentative}"
@@ -806,7 +804,8 @@ impl TreeState {
             }),
             (None, None, _) => Ok(TreeState::Open),
             _ => Err(
-                "Cannot deserialize TreeState, priority is non-NULL, but source is NULL".to_string(),
+                "Cannot deserialize TreeState, priority is non-NULL, but source is NULL"
+                    .to_string(),
             ),
         }
     }

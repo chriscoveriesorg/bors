@@ -55,7 +55,14 @@ async fn sqlite_schema_enables_wal_foreign_keys_and_expected_tables() {
     .expect("list tables");
     assert_eq!(
         tables,
-        ["build", "comment", "pull_request", "repository", "rollup_member", "workflow"]
+        [
+            "build",
+            "comment",
+            "pull_request",
+            "repository",
+            "rollup_member",
+            "workflow"
+        ]
     );
 
     pool.close().await;

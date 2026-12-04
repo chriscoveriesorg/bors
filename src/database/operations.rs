@@ -31,7 +31,6 @@ use crate::github::PullRequestNumber;
 use crate::utils::timing::measure_db_query;
 use futures::TryStreamExt;
 
-
 struct PullRequestRow {
     id: PrimaryKey,
     repository: GithubRepoName,
@@ -141,11 +140,8 @@ impl PullRequestRow {
                 self.approval_tentative,
             )
             .map_err(anyhow::Error::msg)?,
-            delegation: DelegationStatus::from_parts(
-                self.delegatee_id,
-                self.delegated_permission,
-            )
-            .map_err(anyhow::Error::msg)?,
+            delegation: DelegationStatus::from_parts(self.delegatee_id, self.delegated_permission)
+                .map_err(anyhow::Error::msg)?,
             priority: self.priority,
             rollup: self.rollup,
             note: self.note,
@@ -229,7 +225,7 @@ impl WorkflowRow {
             self.build_duration,
             self.build_pr_number,
         )?
-            .ok_or_else(|| anyhow::anyhow!("Workflow {} has no joined build", self.id))?;
+        .ok_or_else(|| anyhow::anyhow!("Workflow {} has no joined build", self.id))?;
         Ok(WorkflowModel {
             id: self.id,
             build,
