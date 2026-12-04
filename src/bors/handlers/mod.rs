@@ -36,7 +36,7 @@ use crate::github::{
     CommitSha, GithubUser, LabelTrigger, PullRequest, PullRequestInfo, PullRequestNumber,
 };
 use crate::permissions::PermissionType;
-use crate::{PgDbClient, TeamApiClient, load_repositories};
+use crate::{DbClient, TeamApiClient, load_repositories};
 use anyhow::Context;
 use futures::TryFutureExt;
 use octocrab::Octocrab;
@@ -439,7 +439,7 @@ impl PullRequestData<'_> {
 
 async fn handle_comment(
     repo: Arc<RepositoryState>,
-    database: Arc<PgDbClient>,
+    database: Arc<DbClient>,
     ctx: Arc<BorsContext>,
     comment: PullRequestComment,
     senders: &QueueSenders,
@@ -801,7 +801,7 @@ async fn reload_repos(
 /// Deny permission for a request.
 async fn deny_request(
     repo: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     pr_number: PullRequestNumber,
     author: &GithubUser,
     permission_type: PermissionType,
@@ -910,7 +910,7 @@ pub enum InvalidationReason {
 
 pub async fn unapprove_pr(
     repo_state: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     pr_db: &PullRequestModel,
     pr_gh: &PullRequestInfo,
 ) -> anyhow::Result<()> {
@@ -923,7 +923,7 @@ pub async fn unapprove_pr(
 /// Returns true if the PR was actually unapproved.
 pub async fn unapprove_pr_if_sha_changed(
     repo_state: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     pr_db: &PullRequestModel,
     pr_gh: &PullRequestInfo,
     new_sha: &CommitSha,
@@ -985,7 +985,7 @@ pub struct MaybeInvalidatedRollup {
 /// If nothing else would be added to the `comment` text, no comment will be sent!
 pub async fn invalidate_pr(
     repo_state: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     pr_db: &PullRequestModel,
     pr_gh: &PullRequest,
     info: InvalidationInfo,
@@ -1311,7 +1311,7 @@ mod tests {
     use crate::tests::{BorsTester, Comment, User, run_test};
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn ignore_bot_comment(pool: sqlx::PgPool) {
+    async fn ignore_bot_comment(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment(Comment::from("@bors ping").with_author(User::bors_bot()))
                 .await?;
@@ -1322,7 +1322,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn do_not_load_pr_on_unrelated_comment(pool: sqlx::PgPool) {
+    async fn do_not_load_pr_on_unrelated_comment(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.modify_repo((), |repo| repo.pull_request_error = true);
             ctx.post_comment("no command").await?;
@@ -1332,7 +1332,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn unknown_command(pool: sqlx::PgPool) {
+    async fn unknown_command(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment(Comment::from("@bors foo")).await?;
             insta::assert_snapshot!(ctx.get_next_comment_text(()).await?, @r#"Unknown command "foo". Run `@bors help` or go to <https://bors-test.com/help> to see available commands."#);

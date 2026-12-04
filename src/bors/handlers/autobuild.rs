@@ -1,7 +1,7 @@
 use std::fmt::Write;
 use std::sync::Arc;
 
-use crate::PgDbClient;
+use crate::DbClient;
 use crate::bors::comment::no_auto_build_in_progress_comment;
 use crate::bors::handlers::workflow::{AutoBuildCancelReason, maybe_cancel_auto_build};
 use crate::bors::handlers::{PullRequestData, deny_request, has_permission};
@@ -14,7 +14,7 @@ use crate::permissions::PermissionType;
 
 pub(super) async fn command_retry(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     pr: PullRequestData<'_>,
     author: &GithubUser,
     merge_queue_tx: &MergeQueueSender,
@@ -65,7 +65,7 @@ pub(super) async fn command_retry(
 
 pub(super) async fn command_cancel(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     pr: PullRequestData<'_>,
     author: &GithubUser,
     bot_prefix: &CommandPrefix,
@@ -131,7 +131,7 @@ pub(super) async fn command_cancel(
 }
 
 async fn notify_of_invalid_retry_state(
-    db: &PgDbClient,
+    db: &DbClient,
     repo: &RepositoryState,
     pr_number: PullRequestNumber,
     running_auto_build: bool,
@@ -155,7 +155,7 @@ mod tests {
     use crate::tests::{BorsTester, Comment, GitHub, User, run_test};
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn retry_command_insufficient_privileges(pool: sqlx::PgPool) {
+    async fn retry_command_insufficient_privileges(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment(Comment::from("@bors retry").with_author(User::unprivileged()))
                 .await?;
@@ -169,7 +169,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn retry_invalid_state_error(pool: sqlx::PgPool) {
+    async fn retry_invalid_state_error(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors retry").await?;
             insta::assert_snapshot!(
@@ -186,7 +186,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn retry_invalid_state_error_pending_build_hint(pool: sqlx::PgPool) {
+    async fn retry_invalid_state_error_pending_build_hint(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -206,7 +206,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn retry_auto_build(pool: sqlx::PgPool) {
+    async fn retry_auto_build(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -225,7 +225,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn retry_apply_label(pool: sqlx::PgPool) {
+    async fn retry_apply_label(pool: sqlx::Pool<crate::database::Db>) {
         let gh = GitHub::default().with_default_config(
             r#"
 merge_queue_enabled = true
@@ -249,7 +249,7 @@ auto_build_failed = ["-foo"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn cancel_no_running_build(pool: sqlx::PgPool) {
+    async fn cancel_no_running_build(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors cancel").await?;
             insta::assert_snapshot!(ctx.get_next_comment_text(()).await?, @":exclamation: There is currently no auto build in progress on this PR.");
@@ -259,7 +259,7 @@ auto_build_failed = ["-foo"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn cancel_while_try_build_is_running(pool: sqlx::PgPool) {
+    async fn cancel_while_try_build_is_running(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -275,7 +275,7 @@ auto_build_failed = ["-foo"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn cancel_cancel_workflows(pool: sqlx::PgPool) {
+    async fn cancel_cancel_workflows(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -302,7 +302,7 @@ auto_build_failed = ["-foo"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn cancel_error(pool: sqlx::PgPool) {
+    async fn cancel_error(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;

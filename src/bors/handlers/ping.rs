@@ -1,14 +1,14 @@
 use std::fmt::Write;
 use std::sync::Arc;
 
-use crate::PgDbClient;
+use crate::DbClient;
 use crate::bors::Comment;
 use crate::bors::RepositoryState;
 use crate::github::PullRequestNumber;
 
 pub(super) async fn command_ping(
     repo: Arc<RepositoryState>,
-    db: &PgDbClient,
+    db: &DbClient,
     pr_number: PullRequestNumber,
 ) -> anyhow::Result<()> {
     let mut msg = "Pong :ping_pong:!".to_string();
@@ -29,7 +29,7 @@ mod tests {
     use crate::tests::{BorsTester, run_test};
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn ping_command(pool: sqlx::PgPool) {
+    async fn ping_command(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors ping").await?;
             insta::assert_snapshot!(ctx.get_next_comment_text(()).await?, @"

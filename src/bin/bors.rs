@@ -7,15 +7,12 @@ use anyhow::Context;
 use bors::server::{ServerState, create_app};
 use bors::{
     BorsContext, BorsGlobalEvent, BorsProcess, CommandParser, Ec2Context, Git, OAuthClient,
-    OAuthConfig, PgDbClient, RepositoryStore, TeamApiClient, TreeState, WebhookSecret, ZulipClient,
-    create_bors_process, create_github_client, load_repositories,
+    OAuthConfig, RepositoryStore, TeamApiClient, TreeState, WebhookSecret, ZulipClient,
+    connect_database, create_bors_process, create_github_client, load_repositories,
 };
 use clap::Parser;
 use secrecy::{ExposeSecret, SecretString};
-use sqlx::postgres::PgConnectOptions;
-use sqlx::{ConnectOptions, PgPool};
 use tokio::time::{Interval, MissedTickBehavior};
-use tracing::log::LevelFilter;
 use tracing_subscriber::filter::EnvFilter;
 
 /// How often should the bot refresh repository configurations from GitHub.
@@ -133,21 +130,6 @@ async fn webhook_server(state: ServerState) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn initialize_db(connection_string: &str) -> anyhow::Result<PgDbClient> {
-    let mut opts: PgConnectOptions = connection_string.parse()?;
-    opts = opts.log_statements(LevelFilter::Trace);
-    let db = PgPool::connect_with(opts)
-        .await
-        .context("Cannot connect to database")?;
-
-    sqlx::migrate!()
-        .run(&db)
-        .await
-        .context("Cannot run database migrations")?;
-
-    Ok(PgDbClient::new(db))
-}
-
 fn try_main(opts: Opts) -> anyhow::Result<()> {
     let Opts {
         app_id,
@@ -170,7 +152,7 @@ fn try_main(opts: Opts) -> anyhow::Result<()> {
         .context("Cannot build tokio runtime")?;
 
     let db = runtime
-        .block_on(initialize_db(db.expose_secret()))
+        .block_on(connect_database(db.expose_secret()))
         .context("Cannot initialize database")?;
     let team_api = TeamApiClient::new(permissions);
     let (gh_client, loaded_repos) = runtime.block_on(async {

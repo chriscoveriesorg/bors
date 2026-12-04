@@ -253,7 +253,7 @@ mod tests {
     use std::time::Duration;
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn workflow_completion_promotes_tentative_approval_when_ci_passes(pool: sqlx::PgPool) {
+    async fn workflow_completion_promotes_tentative_approval_when_ci_passes(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let workflow = ctx.pr_ci_workflow(());
             ctx.approve(()).await?;
@@ -271,7 +271,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn workflow_completion_rejects_tentative_approval_when_ci_fails(pool: sqlx::PgPool) {
+    async fn workflow_completion_rejects_tentative_approval_when_ci_fails(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let workflow = ctx.pr_ci_workflow(());
             ctx.approve(()).await?;
@@ -290,7 +290,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_promotes_tentative_approval_when_ci_passes(pool: sqlx::PgPool) {
+    async fn refresh_promotes_tentative_approval_when_ci_passes(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let workflow = ctx.pr_ci_workflow(());
             ctx.approve(()).await?;
@@ -306,7 +306,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_rejects_tentative_approval_when_ci_fails(pool: sqlx::PgPool) {
+    async fn refresh_rejects_tentative_approval_when_ci_fails(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let workflow = ctx.pr_ci_workflow(());
             ctx.approve(()).await?;
@@ -327,7 +327,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_keeps_tentative_approval_while_ci_is_pending(pool: sqlx::PgPool) {
+    async fn refresh_keeps_tentative_approval_while_ci_is_pending(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.pr_ci_workflow(());
             ctx.approve(()).await?;
@@ -344,7 +344,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_keeps_tentative_approval_when_ci_does_not_start(pool: sqlx::PgPool) {
+    async fn refresh_keeps_tentative_approval_when_ci_does_not_start(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.modify_repo((), |repo| repo.default_pr_ci = false);
             ctx.approve(()).await?;
@@ -362,7 +362,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_rejects_tentative_approval_when_ci_is_too_long(pool: sqlx::PgPool) {
+    async fn refresh_rejects_tentative_approval_when_ci_is_too_long(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.modify_repo((), |repo| repo.default_pr_ci = false);
             ctx.approve(()).await?;
@@ -401,7 +401,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_rejects_approval_on_ci_timeout(pool: sqlx::PgPool) {
+    async fn refresh_rejects_approval_on_ci_timeout(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.pr_ci_workflow(());
             ctx.approve(()).await?;
@@ -419,7 +419,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_confirms_approval_before_timeout(pool: sqlx::PgPool) {
+    async fn refresh_confirms_approval_before_timeout(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let workflow = ctx.pr_ci_workflow(());
             ctx.approve(()).await?;
@@ -438,7 +438,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_removes_tentative_approval_after_head_changes(pool: sqlx::PgPool) {
+    async fn refresh_removes_tentative_approval_after_head_changes(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.pr_ci_workflow(());
             ctx.approve(()).await?;
@@ -455,7 +455,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_removes_tentative_approval_when_pr_is_closed(pool: sqlx::PgPool) {
+    async fn refresh_removes_tentative_approval_when_pr_is_closed(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.pr_ci_workflow(());
             ctx.approve(()).await?;
@@ -470,7 +470,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn pr_ci_failure_applies_unapprove_labels(pool: sqlx::PgPool) {
+    async fn pr_ci_failure_applies_unapprove_labels(pool: sqlx::Pool<crate::database::Db>) {
         let gh = GitHub::default().append_to_default_config(
             r#"
 [labels]
@@ -492,7 +492,7 @@ unapproved = ["-approved", "+unapproved"]
 
     // Regression test for https://rust-lang.zulipchat.com/#narrow/channel/242791-t-infra/topic/can.27t.20merge.20because.20of.20failing.20CI.20disagrees.20with.20github.20ui/with/629469089
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn retried_workflow(pool: sqlx::PgPool) {
+    async fn retried_workflow(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             // All test workflow runs have the same workflow ID
             // Here we simulate two runs, one failed, started sooner, and one successful, started

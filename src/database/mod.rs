@@ -11,14 +11,30 @@ use crate::{
     github::{CommitSha, GithubRepoName, PullRequest, PullRequestNumber},
 };
 use chrono::{DateTime, Utc};
-pub use client::{ExclusiveLockProof, ExclusiveOperationOutcome, PgDbClient};
+pub use client::{DbClient, ExclusiveLockProof, ExclusiveOperationOutcome, connect_database};
 pub use octocrab::models::pulls::MergeableState as OctocrabMergeableState;
 use sqlx::error::BoxDynError;
-use sqlx::{Database, Postgres, postgres::types::PgInterval};
+use sqlx::Database;
+#[cfg(feature = "postgres")]
+use sqlx::postgres::types::PgInterval;
 use std::time::Duration;
 
 mod client;
 pub(crate) mod operations;
+
+#[cfg(all(feature = "postgres", feature = "sqlite"))]
+compile_error!("features `postgres` and `sqlite` are mutually exclusive");
+#[cfg(not(any(feature = "postgres", feature = "sqlite")))]
+compile_error!("one database backend feature must be enabled");
+
+/// The compile-time selected SQLx database backend.
+#[cfg(feature = "postgres")]
+pub type Db = sqlx::Postgres;
+#[cfg(feature = "sqlite")]
+pub type Db = sqlx::Sqlite;
+
+/// Connection pool for the compile-time selected database backend.
+pub type DbPool = sqlx::Pool<Db>;
 
 type PrimaryKey = i32;
 
@@ -27,9 +43,9 @@ type PrimaryKey = i32;
 pub struct RunId(pub u64);
 
 /// Postgres doesn't support unsigned integers.
-impl sqlx::Type<sqlx::Postgres> for RunId {
-    fn type_info() -> sqlx::postgres::PgTypeInfo {
-        <i64 as sqlx::Type<sqlx::Postgres>>::type_info()
+impl sqlx::Type<Db> for RunId {
+    fn type_info() -> <Db as sqlx::Database>::TypeInfo {
+        <i64 as sqlx::Type<Db>>::type_info()
     }
 }
 
@@ -57,24 +73,24 @@ impl From<octocrab::models::RunId> for RunId {
     }
 }
 
-impl sqlx::Type<sqlx::Postgres> for GithubRepoName {
-    fn type_info() -> sqlx::postgres::PgTypeInfo {
-        <String as sqlx::Type<sqlx::Postgres>>::type_info()
+impl sqlx::Type<Db> for GithubRepoName {
+    fn type_info() -> <Db as sqlx::Database>::TypeInfo {
+        <String as sqlx::Type<Db>>::type_info()
     }
 }
 
-impl sqlx::Encode<'_, sqlx::Postgres> for GithubRepoName {
+impl sqlx::Encode<'_, Db> for GithubRepoName {
     fn encode_by_ref(
         &self,
-        buf: &mut sqlx::postgres::PgArgumentBuffer,
+        buf: &mut <Db as sqlx::Database>::ArgumentBuffer<'_>,
     ) -> Result<sqlx::encode::IsNull, BoxDynError> {
-        <String as sqlx::Encode<sqlx::Postgres>>::encode(self.to_string(), buf)
+        <String as sqlx::Encode<Db>>::encode(self.to_string(), buf)
     }
 }
 
-impl sqlx::Decode<'_, sqlx::Postgres> for GithubRepoName {
-    fn decode(value: sqlx::postgres::PgValueRef<'_>) -> Result<Self, BoxDynError> {
-        let value = <&str as sqlx::Decode<sqlx::Postgres>>::decode(value)?;
+impl sqlx::Decode<'_, Db> for GithubRepoName {
+    fn decode(value: <Db as sqlx::Database>::ValueRef<'_>) -> Result<Self, BoxDynError> {
+        let value = <&str as sqlx::Decode<Db>>::decode(value)?;
         Ok(value.parse()?)
     }
 }
@@ -86,47 +102,47 @@ impl From<i64> for PullRequestNumber {
     }
 }
 
-impl sqlx::Type<sqlx::Postgres> for PullRequestNumber {
-    fn type_info() -> sqlx::postgres::PgTypeInfo {
+impl sqlx::Type<Db> for PullRequestNumber {
+    fn type_info() -> <Db as sqlx::Database>::TypeInfo {
         // Postgres doesn't have unsigned integer types.
-        <i64 as sqlx::Type<sqlx::Postgres>>::type_info()
+        <i64 as sqlx::Type<Db>>::type_info()
     }
 }
 
-impl sqlx::Encode<'_, sqlx::Postgres> for PullRequestNumber {
+impl sqlx::Encode<'_, Db> for PullRequestNumber {
     fn encode_by_ref(
         &self,
-        buf: &mut sqlx::postgres::PgArgumentBuffer,
+        buf: &mut <Db as sqlx::Database>::ArgumentBuffer<'_>,
     ) -> Result<sqlx::encode::IsNull, BoxDynError> {
-        <i64 as sqlx::Encode<sqlx::Postgres>>::encode(self.0 as i64, buf)
+        <i64 as sqlx::Encode<Db>>::encode(self.0 as i64, buf)
     }
 }
 
-impl sqlx::Decode<'_, sqlx::Postgres> for PullRequestNumber {
-    fn decode(value: sqlx::postgres::PgValueRef<'_>) -> Result<Self, BoxDynError> {
-        let value = <i64 as sqlx::Decode<sqlx::Postgres>>::decode(value)?;
+impl sqlx::Decode<'_, Db> for PullRequestNumber {
+    fn decode(value: <Db as sqlx::Database>::ValueRef<'_>) -> Result<Self, BoxDynError> {
+        let value = <i64 as sqlx::Decode<Db>>::decode(value)?;
         Ok(Self(value as u64))
     }
 }
 
-impl sqlx::Type<sqlx::Postgres> for RollupMode {
-    fn type_info() -> sqlx::postgres::PgTypeInfo {
-        <String as sqlx::Type<sqlx::Postgres>>::type_info() // Store as TEXT in Postgres
+impl sqlx::Type<Db> for RollupMode {
+    fn type_info() -> <Db as sqlx::Database>::TypeInfo {
+        <String as sqlx::Type<Db>>::type_info() // Store as TEXT in Postgres
     }
 }
 
-impl sqlx::Encode<'_, sqlx::Postgres> for RollupMode {
+impl sqlx::Encode<'_, Db> for RollupMode {
     fn encode_by_ref(
         &self,
-        buf: &mut sqlx::postgres::PgArgumentBuffer,
+        buf: &mut <Db as sqlx::Database>::ArgumentBuffer<'_>,
     ) -> Result<sqlx::encode::IsNull, BoxDynError> {
-        <String as sqlx::Encode<sqlx::Postgres>>::encode(self.to_string(), buf)
+        <String as sqlx::Encode<Db>>::encode(self.to_string(), buf)
     }
 }
 
-impl sqlx::Decode<'_, sqlx::Postgres> for RollupMode {
-    fn decode(value: sqlx::postgres::PgValueRef<'_>) -> Result<Self, BoxDynError> {
-        let value = <String as sqlx::Decode<sqlx::Postgres>>::decode(value)?;
+impl sqlx::Decode<'_, Db> for RollupMode {
+    fn decode(value: <Db as sqlx::Database>::ValueRef<'_>) -> Result<Self, BoxDynError> {
+        let value = <String as sqlx::Decode<Db>>::decode(value)?;
 
         Ok(value.parse()?)
     }
@@ -147,19 +163,19 @@ impl From<Assignees> for Vec<String> {
     }
 }
 
-impl sqlx::Encode<'_, sqlx::Postgres> for Assignees {
+impl sqlx::Encode<'_, Db> for Assignees {
     fn encode_by_ref(
         &self,
-        buf: &mut sqlx::postgres::PgArgumentBuffer,
+        buf: &mut <Db as sqlx::Database>::ArgumentBuffer<'_>,
     ) -> Result<sqlx::encode::IsNull, BoxDynError> {
         let comma_separated = self.0.join(",");
-        <String as sqlx::Encode<sqlx::Postgres>>::encode(comma_separated, buf)
+        <String as sqlx::Encode<Db>>::encode(comma_separated, buf)
     }
 }
 
-impl sqlx::Decode<'_, sqlx::Postgres> for Assignees {
-    fn decode(value: sqlx::postgres::PgValueRef<'_>) -> Result<Self, BoxDynError> {
-        let value = <String as sqlx::Decode<sqlx::Postgres>>::decode(value)?;
+impl sqlx::Decode<'_, Db> for Assignees {
+    fn decode(value: <Db as sqlx::Database>::ValueRef<'_>) -> Result<Self, BoxDynError> {
+        let value = <String as sqlx::Decode<Db>>::decode(value)?;
         if value.is_empty() {
             Ok(Assignees(Vec::new()))
         } else {
@@ -168,24 +184,24 @@ impl sqlx::Decode<'_, sqlx::Postgres> for Assignees {
     }
 }
 
-impl sqlx::Type<sqlx::Postgres> for PullRequestStatus {
-    fn type_info() -> sqlx::postgres::PgTypeInfo {
-        <String as sqlx::Type<sqlx::Postgres>>::type_info()
+impl sqlx::Type<Db> for PullRequestStatus {
+    fn type_info() -> <Db as sqlx::Database>::TypeInfo {
+        <String as sqlx::Type<Db>>::type_info()
     }
 }
 
-impl sqlx::Encode<'_, sqlx::Postgres> for PullRequestStatus {
+impl sqlx::Encode<'_, Db> for PullRequestStatus {
     fn encode_by_ref(
         &self,
-        buf: &mut sqlx::postgres::PgArgumentBuffer,
+        buf: &mut <Db as sqlx::Database>::ArgumentBuffer<'_>,
     ) -> Result<sqlx::encode::IsNull, BoxDynError> {
-        <String as sqlx::Encode<sqlx::Postgres>>::encode(self.to_string(), buf)
+        <String as sqlx::Encode<Db>>::encode(self.to_string(), buf)
     }
 }
 
-impl sqlx::Decode<'_, sqlx::Postgres> for PullRequestStatus {
-    fn decode(value: sqlx::postgres::PgValueRef<'_>) -> Result<Self, BoxDynError> {
-        let value = <String as sqlx::Decode<sqlx::Postgres>>::decode(value)?;
+impl sqlx::Decode<'_, Db> for PullRequestStatus {
+    fn decode(value: <Db as sqlx::Database>::ValueRef<'_>) -> Result<Self, BoxDynError> {
+        let value = <String as sqlx::Decode<Db>>::decode(value)?;
 
         Ok(value.parse()?)
     }
@@ -258,16 +274,18 @@ impl ApprovalStatus {
     }
 }
 
-impl sqlx::Type<sqlx::Postgres> for ApprovalStatus {
-    fn type_info() -> sqlx::postgres::PgTypeInfo {
-        <(Option<String>, Option<String>, bool) as sqlx::Type<sqlx::Postgres>>::type_info()
+#[cfg(feature = "postgres")]
+impl sqlx::Type<Db> for ApprovalStatus {
+    fn type_info() -> <Db as sqlx::Database>::TypeInfo {
+        <(Option<String>, Option<String>, bool) as sqlx::Type<Db>>::type_info()
     }
 }
 
-impl<'r> sqlx::Decode<'r, sqlx::Postgres> for ApprovalStatus {
-    fn decode(value: sqlx::postgres::PgValueRef<'r>) -> Result<Self, BoxDynError> {
+#[cfg(feature = "postgres")]
+impl<'r> sqlx::Decode<'r, Db> for ApprovalStatus {
+    fn decode(value: <Db as sqlx::Database>::ValueRef<'r>) -> Result<Self, BoxDynError> {
         let (approver, sha, tentative) =
-            <(Option<String>, Option<String>, bool) as sqlx::Decode<sqlx::Postgres>>::decode(
+            <(Option<String>, Option<String>, bool) as sqlx::Decode<Db>>::decode(
                 value,
             )?;
 
@@ -395,52 +413,80 @@ impl Display for BuildStatus {
 }
 
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct PgDuration(pub Duration);
+pub struct DbDuration(pub Duration);
 
-impl PgDuration {
+impl DbDuration {
     pub fn inner(&self) -> Duration {
         self.0
     }
 }
 
-impl sqlx::Type<sqlx::Postgres> for PgDuration {
+#[cfg(feature = "postgres")]
+impl sqlx::Type<sqlx::Postgres> for DbDuration {
     fn type_info() -> sqlx::postgres::PgTypeInfo {
         <PgInterval as sqlx::Type<sqlx::Postgres>>::type_info()
     }
 }
 
-impl sqlx::Encode<'_, sqlx::Postgres> for PgDuration {
+#[cfg(feature = "postgres")]
+impl sqlx::Encode<'_, sqlx::Postgres> for DbDuration {
     fn encode_by_ref(
         &self,
         buf: &mut sqlx::postgres::PgArgumentBuffer,
     ) -> Result<sqlx::encode::IsNull, BoxDynError> {
         let secs = self.0.as_secs();
-        // The Postgres INTERVAL type does not support nanosecond precision
-        // Let's round the duration down to microseconds, we don't need higher precision anyway
+        // The Postgres INTERVAL type does not support nanosecond precision.
+        // Round the duration down to microseconds; higher precision is not needed.
         let nanos = self.0.subsec_nanos();
         let nanos = nanos.saturating_sub(nanos % 1000);
         Duration::new(secs, nanos).encode_by_ref(buf)
     }
 }
 
-impl sqlx::Decode<'_, sqlx::Postgres> for PgDuration {
+#[cfg(feature = "postgres")]
+impl sqlx::Decode<'_, sqlx::Postgres> for DbDuration {
     fn decode(value: sqlx::postgres::PgValueRef<'_>) -> Result<Self, BoxDynError> {
         let interval = PgInterval::decode(value)?;
         assert!(interval.days >= 0);
         assert!(interval.microseconds >= 0);
         let days_us = interval.days as u64 * 86_400_000_000;
         let total_us = interval.microseconds as u64 + days_us;
+        Ok(DbDuration(Duration::from_micros(total_us)))
+    }
+}
 
-        Ok(PgDuration(Duration::from_micros(total_us)))
+#[cfg(feature = "sqlite")]
+impl sqlx::Type<sqlx::Sqlite> for DbDuration {
+    fn type_info() -> sqlx::sqlite::SqliteTypeInfo {
+        <i64 as sqlx::Type<sqlx::Sqlite>>::type_info()
+    }
+}
+
+#[cfg(feature = "sqlite")]
+impl sqlx::Encode<'_, sqlx::Sqlite> for DbDuration {
+    fn encode_by_ref(
+        &self,
+        buf: &mut <sqlx::Sqlite as sqlx::Database>::ArgumentBuffer<'_>,
+    ) -> Result<sqlx::encode::IsNull, BoxDynError> {
+        let microseconds = i64::try_from(self.0.as_micros())
+            .map_err(|_| "duration exceeds signed 64-bit microseconds")?;
+        <i64 as sqlx::Encode<sqlx::Sqlite>>::encode(microseconds, buf)
+    }
+}
+
+#[cfg(feature = "sqlite")]
+impl sqlx::Decode<'_, sqlx::Sqlite> for DbDuration {
+    fn decode(value: sqlx::sqlite::SqliteValueRef<'_>) -> Result<Self, BoxDynError> {
+        let microseconds = <i64 as sqlx::Decode<sqlx::Sqlite>>::decode(value)?;
+        let microseconds = u64::try_from(microseconds)
+            .map_err(|_| "negative duration encoded in database")?;
+        Ok(DbDuration(Duration::from_micros(microseconds)))
     }
 }
 
 /// Represents a single (merged) commit.
 ///
-/// Note: the order of fields of this struct is load-bearing, and has to match the table column
-/// layout, because the encode/decode functions are automatically derived.
-#[derive(Debug, Clone, PartialEq, sqlx::Type)]
-#[sqlx(type_name = "build")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BuildModel {
     pub id: PrimaryKey,
     /// The GitHub repository this build belongs to.
@@ -459,35 +505,35 @@ pub struct BuildModel {
     /// What kind of build this is (`try` or `auto`).
     pub kind: BuildKind,
     /// Build time to finish CI workflow.
-    pub duration: Option<PgDuration>,
+    pub duration: Option<DbDuration>,
     /// The pull request number to which this build is attached.
     /// We store only the number, and not the whole model, because a PR may also contain a build.
     pub pr_number: Option<PullRequestNumber>,
 }
 
-impl sqlx::Type<sqlx::Postgres> for BuildKind {
-    fn type_info() -> sqlx::postgres::PgTypeInfo {
-        <String as sqlx::Type<sqlx::Postgres>>::type_info()
+impl sqlx::Type<Db> for BuildKind {
+    fn type_info() -> <Db as sqlx::Database>::TypeInfo {
+        <String as sqlx::Type<Db>>::type_info()
     }
 }
 
-impl sqlx::Encode<'_, sqlx::Postgres> for BuildKind {
+impl sqlx::Encode<'_, Db> for BuildKind {
     fn encode_by_ref(
         &self,
-        buf: &mut sqlx::postgres::PgArgumentBuffer,
+        buf: &mut <Db as sqlx::Database>::ArgumentBuffer<'_>,
     ) -> Result<sqlx::encode::IsNull, BoxDynError> {
         let tag = match self {
             Self::Try => "try",
             Self::Auto => "auto",
             Self::UnrolledMember => "unrolled-member",
         };
-        <&str as sqlx::Encode<sqlx::Postgres>>::encode(tag, buf)
+        <&str as sqlx::Encode<Db>>::encode(tag, buf)
     }
 }
 
-impl sqlx::Decode<'_, sqlx::Postgres> for BuildKind {
-    fn decode(value: sqlx::postgres::PgValueRef<'_>) -> Result<Self, BoxDynError> {
-        match <&str as sqlx::Decode<sqlx::Postgres>>::decode(value)? {
+impl sqlx::Decode<'_, Db> for BuildKind {
+    fn decode(value: <Db as sqlx::Database>::ValueRef<'_>) -> Result<Self, BoxDynError> {
+        match <&str as sqlx::Decode<Db>>::decode(value)? {
             "try" => Ok(Self::Try),
             "auto" => Ok(Self::Auto),
             "unrolled-member" => Ok(Self::UnrolledMember),
@@ -672,16 +718,18 @@ impl DelegationStatus {
     }
 }
 
-impl sqlx::Type<sqlx::Postgres> for DelegationStatus {
-    fn type_info() -> sqlx::postgres::PgTypeInfo {
-        <(Option<i64>, Option<String>) as sqlx::Type<sqlx::Postgres>>::type_info()
+#[cfg(feature = "postgres")]
+impl sqlx::Type<Db> for DelegationStatus {
+    fn type_info() -> <Db as sqlx::Database>::TypeInfo {
+        <(Option<i64>, Option<String>) as sqlx::Type<Db>>::type_info()
     }
 }
 
-impl<'r> sqlx::Decode<'r, sqlx::Postgres> for DelegationStatus {
-    fn decode(value: sqlx::postgres::PgValueRef<'r>) -> Result<Self, BoxDynError> {
+#[cfg(feature = "postgres")]
+impl<'r> sqlx::Decode<'r, Db> for DelegationStatus {
+    fn decode(value: <Db as sqlx::Database>::ValueRef<'r>) -> Result<Self, BoxDynError> {
         let (delegatee, permission) =
-            <(Option<i64>, Option<String>) as sqlx::Decode<sqlx::Postgres>>::decode(value)?;
+            <(Option<i64>, Option<String>) as sqlx::Decode<Db>>::decode(value)?;
 
         match (delegatee, permission) {
             (Some(delegatee), Some(permission)) => Ok(DelegationStatus::Delegated(Delegation {
@@ -811,16 +859,18 @@ impl TreeState {
     }
 }
 
-impl sqlx::Type<sqlx::Postgres> for TreeState {
-    fn type_info() -> sqlx::postgres::PgTypeInfo {
-        <(Option<i32>, Option<String>, Option<String>) as sqlx::Type<sqlx::Postgres>>::type_info()
+#[cfg(feature = "postgres")]
+impl sqlx::Type<Db> for TreeState {
+    fn type_info() -> <Db as sqlx::Database>::TypeInfo {
+        <(Option<i32>, Option<String>, Option<String>) as sqlx::Type<Db>>::type_info()
     }
 }
 
-impl sqlx::Decode<'_, sqlx::Postgres> for TreeState {
-    fn decode(value: <Postgres as Database>::ValueRef<'_>) -> Result<Self, BoxDynError> {
+#[cfg(feature = "postgres")]
+impl sqlx::Decode<'_, Db> for TreeState {
+    fn decode(value: <Db as Database>::ValueRef<'_>) -> Result<Self, BoxDynError> {
         let data = <(Option<i32>, Option<String>, Option<String>) as sqlx::Decode<
-            sqlx::Postgres,
+            Db,
         >>::decode(value)?;
         match data {
             (Some(priority), Some(source), reason) => Ok(TreeState::Closed {
@@ -893,16 +943,16 @@ pub enum UnrollState {
     Reported,
 }
 
-impl sqlx::Type<sqlx::Postgres> for UnrollState {
-    fn type_info() -> sqlx::postgres::PgTypeInfo {
-        <String as sqlx::Type<sqlx::Postgres>>::type_info()
+impl sqlx::Type<Db> for UnrollState {
+    fn type_info() -> <Db as sqlx::Database>::TypeInfo {
+        <String as sqlx::Type<Db>>::type_info()
     }
 }
 
-impl sqlx::Encode<'_, sqlx::Postgres> for UnrollState {
+impl sqlx::Encode<'_, Db> for UnrollState {
     fn encode_by_ref(
         &self,
-        buf: &mut sqlx::postgres::PgArgumentBuffer,
+        buf: &mut <Db as sqlx::Database>::ArgumentBuffer<'_>,
     ) -> Result<sqlx::encode::IsNull, BoxDynError> {
         let tag = match self {
             UnrollState::Waiting => "Waiting",
@@ -910,13 +960,13 @@ impl sqlx::Encode<'_, sqlx::Postgres> for UnrollState {
             UnrollState::Finished => "Finished",
             UnrollState::Reported => "Reported",
         };
-        <&str as sqlx::Encode<sqlx::Postgres>>::encode(tag, buf)
+        <&str as sqlx::Encode<Db>>::encode(tag, buf)
     }
 }
 
-impl sqlx::Decode<'_, sqlx::Postgres> for UnrollState {
-    fn decode(value: sqlx::postgres::PgValueRef<'_>) -> Result<Self, BoxDynError> {
-        match <&str as sqlx::Decode<sqlx::Postgres>>::decode(value)? {
+impl sqlx::Decode<'_, Db> for UnrollState {
+    fn decode(value: <Db as sqlx::Database>::ValueRef<'_>) -> Result<Self, BoxDynError> {
+        match <&str as sqlx::Decode<Db>>::decode(value)? {
             "Waiting" => Ok(Self::Waiting),
             "Pending" => Ok(Self::Pending),
             "Finished" => Ok(Self::Finished),
@@ -1003,16 +1053,16 @@ pub struct CommentModel {
     pub created_at: DateTime<Utc>,
 }
 
-impl sqlx::Type<sqlx::Postgres> for CommentTag {
-    fn type_info() -> sqlx::postgres::PgTypeInfo {
-        <String as sqlx::Type<sqlx::Postgres>>::type_info()
+impl sqlx::Type<Db> for CommentTag {
+    fn type_info() -> <Db as sqlx::Database>::TypeInfo {
+        <String as sqlx::Type<Db>>::type_info()
     }
 }
 
-impl sqlx::Encode<'_, sqlx::Postgres> for CommentTag {
+impl sqlx::Encode<'_, Db> for CommentTag {
     fn encode_by_ref(
         &self,
-        buf: &mut sqlx::postgres::PgArgumentBuffer,
+        buf: &mut <Db as sqlx::Database>::ArgumentBuffer<'_>,
     ) -> Result<sqlx::encode::IsNull, BoxDynError> {
         let tag = match self {
             CommentTag::TryBuildStarted => "TryBuildStarted",
@@ -1020,13 +1070,13 @@ impl sqlx::Encode<'_, sqlx::Postgres> for CommentTag {
             CommentTag::MergeConflict => "MergeConflict",
             CommentTag::SquashStarted => "SquashStarted",
         };
-        <&str as sqlx::Encode<sqlx::Postgres>>::encode(tag, buf)
+        <&str as sqlx::Encode<Db>>::encode(tag, buf)
     }
 }
 
-impl sqlx::Decode<'_, sqlx::Postgres> for CommentTag {
-    fn decode(value: sqlx::postgres::PgValueRef<'_>) -> Result<Self, BoxDynError> {
-        match <&str as sqlx::Decode<sqlx::Postgres>>::decode(value)? {
+impl sqlx::Decode<'_, Db> for CommentTag {
+    fn decode(value: <Db as sqlx::Database>::ValueRef<'_>) -> Result<Self, BoxDynError> {
+        match <&str as sqlx::Decode<Db>>::decode(value)? {
             "TryBuildStarted" => Ok(CommentTag::TryBuildStarted),
             "AutoBuildStarted" => Ok(CommentTag::AutoBuildStarted),
             "MergeConflict" => Ok(CommentTag::MergeConflict),

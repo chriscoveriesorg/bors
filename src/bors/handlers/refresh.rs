@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::bors::mergeability_queue::MergeabilityQueueSender;
 use crate::bors::{PullRequestStatus, RepositoryState};
-use crate::{PgDbClient, TeamApiClient, database};
+use crate::{DbClient, TeamApiClient, database};
 
 /// Reload the team DB bors permissions for the given repository.
 pub async fn reload_repository_permissions(
@@ -29,7 +29,7 @@ pub async fn reload_repository_permissions(
 /// mergeability status in the DB or that are approved.
 pub async fn reload_mergeability_status(
     repo: Arc<RepositoryState>,
-    db: &PgDbClient,
+    db: &DbClient,
     mergeability_queue: MergeabilityQueueSender,
 ) -> anyhow::Result<()> {
     if !repo.cares_about_mergeability() {
@@ -61,7 +61,7 @@ pub async fn reload_repository_config(repo: Arc<RepositoryState>) -> anyhow::Res
 
 pub async fn sync_pull_requests_state(
     repo: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     mergeability_queue_tx: &MergeabilityQueueSender,
 ) -> anyhow::Result<()> {
     tracing::debug!("Refreshing PR state from GitHub");
@@ -161,7 +161,7 @@ mod tests {
     use std::time::Duration;
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_no_builds(pool: sqlx::PgPool) {
+    async fn refresh_no_builds(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.refresh_pending_builds().await;
             Ok(())
@@ -170,7 +170,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_pr_state(pool: sqlx::PgPool) {
+    async fn refresh_pr_state(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.refresh_prs().await;
             Ok(())
@@ -179,7 +179,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_do_nothing_before_timeout(pool: sqlx::PgPool) {
+    async fn refresh_do_nothing_before_timeout(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_cancel_build_after_timeout(pool: sqlx::PgPool) {
+    async fn refresh_cancel_build_after_timeout(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
                 ctx.post_comment("@bors try").await?;
                 ctx.expect_comments((), 1).await;
@@ -226,7 +226,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_cancel_build_apply_timeout(pool: sqlx::PgPool) {
+    async fn refresh_cancel_build_apply_timeout(pool: sqlx::Pool<crate::database::Db>) {
         let gh = GitHub::default().append_to_default_config(
             r#"
 [labels]
@@ -250,7 +250,7 @@ auto_build_failed = ["+failed"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_cancel_build_updates_check_run(pool: sqlx::PgPool) {
+    async fn refresh_cancel_build_updates_check_run(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -275,7 +275,7 @@ auto_build_failed = ["+failed"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_cancel_workflow_after_timeout(pool: sqlx::PgPool) {
+    async fn refresh_cancel_workflow_after_timeout(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -295,7 +295,7 @@ auto_build_failed = ["+failed"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_enqueues_unknown_mergeable_prs(pool: sqlx::PgPool) {
+    async fn refresh_enqueues_unknown_mergeable_prs(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.edit_pr((), |pr| {
                 pr.mergeable_state = OctocrabMergeableState::Unknown;
@@ -317,7 +317,7 @@ auto_build_failed = ["+failed"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_enqueues_approved_prs(pool: sqlx::PgPool) {
+    async fn refresh_enqueues_approved_prs(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.modify_pr_in_gh((), |pr| {
@@ -335,7 +335,7 @@ auto_build_failed = ["+failed"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_new_pr(pool: sqlx::PgPool) {
+    async fn refresh_new_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr_id = ctx.repo().lock().add_pr(User::default_pr_author()).id();
             ctx.refresh_prs().await;
@@ -354,7 +354,7 @@ auto_build_failed = ["+failed"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_pr_with_status_closed(pool: sqlx::PgPool) {
+    async fn refresh_pr_with_status_closed(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx.open_pr((), |_| {}).await?;
             ctx.wait_for_pr(pr.id(), |_| true).await?;
@@ -372,7 +372,7 @@ auto_build_failed = ["+failed"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_pr_with_status_draft(pool: sqlx::PgPool) {
+    async fn refresh_pr_with_status_draft(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx.open_pr((), |_| {}).await?;
             ctx.modify_pr_in_gh(pr.id(), |pr| pr.convert_to_draft());
@@ -387,7 +387,7 @@ auto_build_failed = ["+failed"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_pr_with_status_closed_draft(pool: sqlx::PgPool) {
+    async fn refresh_pr_with_status_closed_draft(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx.open_pr((), |_| {}).await?;
             ctx.modify_pr_in_gh(pr.id(), |pr| {
@@ -406,7 +406,7 @@ auto_build_failed = ["+failed"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_pr_deleted_on_github(pool: sqlx::PgPool) {
+    async fn refresh_pr_deleted_on_github(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx.open_pr((), |_| {}).await?;
             ctx.wait_for_pr(pr.id(), |_| true).await?;
@@ -432,7 +432,7 @@ auto_build_failed = ["+failed"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_pr_properties(pool: sqlx::PgPool) {
+    async fn refresh_pr_properties(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx.open_pr((), |_| {}).await?;
             let branch = ctx.create_branch("stable");
@@ -462,7 +462,7 @@ auto_build_failed = ["+failed"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn refresh_complete_before_timeout(pool: sqlx::PgPool) {
+    async fn refresh_complete_before_timeout(pool: sqlx::Pool<crate::database::Db>) {
         run_test(
             pool,
             async |ctx: &mut BorsTester| {
@@ -499,7 +499,7 @@ auto_build_failed = ["+failed"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn complete_build_missed_complete_webhook(pool: sqlx::PgPool) {
+    async fn complete_build_missed_complete_webhook(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             // Start an auto build
             ctx.approve(()).await?;
@@ -532,7 +532,7 @@ auto_build_failed = ["+failed"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn complete_build_missed_all_webhooks(pool: sqlx::PgPool) {
+    async fn complete_build_missed_all_webhooks(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             // Start an auto build
             ctx.approve(()).await?;

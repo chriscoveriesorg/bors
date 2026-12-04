@@ -508,7 +508,7 @@ mod tests {
 
     use axum::extract::FromRequest;
     use hyper::StatusCode;
-    use sqlx::PgPool;
+    use crate::database::DbPool;
     use tokio::sync::mpsc;
 
     use crate::bors::event::{BorsEvent, BorsGlobalEvent};
@@ -517,7 +517,7 @@ mod tests {
     use crate::server::{ServerState, ServerStateRef};
     use crate::tests::{TEST_WEBHOOK_SECRET, create_webhook_request};
     use crate::tests::{default_cmd_prefix, load_test_file};
-    use crate::{BorsContext, CommandParser, PgDbClient, RepositoryStore};
+    use crate::{BorsContext, CommandParser, DbClient, RepositoryStore};
 
     #[tokio::test]
     async fn installation_suspend() {
@@ -1898,6 +1898,17 @@ mod tests {
         );
     }
 
+    fn database_url() -> &'static str {
+        #[cfg(feature = "postgres")]
+        {
+            "postgres://"
+        }
+        #[cfg(feature = "sqlite")]
+        {
+            "sqlite::memory:"
+        }
+    }
+
     async fn check_webhook(file: &str, event: &str) -> Result<GitHubWebhook, StatusCode> {
         let body = load_test_file(file);
         let request = create_webhook_request(event, &body);
@@ -1905,8 +1916,8 @@ mod tests {
         let (repository_tx, _) = mpsc::channel(1024);
         let (global_tx, _) = mpsc::channel(1024);
         // We do not need an actual database
-        let db = Arc::new(PgDbClient::new(
-            PgPool::connect_lazy("postgres://").unwrap(),
+        let db = Arc::new(DbClient::new(
+            DbPool::connect_lazy(database_url()).unwrap(),
         ));
         let server_ref = ServerStateRef(Arc::new(ServerState::new(
             repository_tx,

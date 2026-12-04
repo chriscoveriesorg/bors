@@ -11,7 +11,7 @@ use crate::templates::{
 };
 use crate::utils::sort_queue::sort_queue_prs;
 use crate::{
-    AppError, BorsContext, BorsGlobalEvent, BorsRepositoryEvent, OAuthClient, PgDbClient,
+    AppError, BorsContext, BorsGlobalEvent, BorsRepositoryEvent, OAuthClient, DbClient,
     WebhookSecret, bors, database,
 };
 use axum::extract::{FromRef, Path, Query, State};
@@ -95,7 +95,7 @@ impl FromRef<ServerStateRef> for Option<OAuthClient> {
     }
 }
 
-impl FromRef<ServerStateRef> for Arc<PgDbClient> {
+impl FromRef<ServerStateRef> for Arc<DbClient> {
     fn from_ref(state: &ServerStateRef) -> Self {
         state.0.ctx.db.clone()
     }
@@ -197,7 +197,7 @@ fn create_api_router() -> Router<ServerStateRef> {
 
 async fn api_merge_queue(
     Path(repo_name): Path<String>,
-    State(db): State<Arc<PgDbClient>>,
+    State(db): State<Arc<DbClient>>,
 ) -> Result<impl IntoResponse, AppError> {
     let repo = match db.get_repository_by_name(&repo_name).await? {
         Some(repo) => repo,
@@ -370,7 +370,7 @@ impl<'de> Deserialize<'de> for PullRequestList {
 
 pub async fn queue_handler(
     Path(repo_name): Path<String>,
-    State(db): State<Arc<PgDbClient>>,
+    State(db): State<Arc<DbClient>>,
     State(ServerStateRef(state)): State<ServerStateRef>,
     State(oauth): State<Option<OAuthClient>>,
     Query(params): Query<QueueParams>,
@@ -652,7 +652,7 @@ mod tests {
     use crate::tests::{BorsTester, run_test};
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn api_queue_page(pool: sqlx::PgPool) {
+    async fn api_queue_page(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.pr_ci_workflow(());
             ctx.approve(()).await?;

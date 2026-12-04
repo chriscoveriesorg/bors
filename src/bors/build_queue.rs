@@ -26,7 +26,7 @@ use crate::database::{
     BuildModel, BuildStatus, PullRequestModel, UpdateBuildParams, WorkflowStatus,
 };
 use crate::github::{CommitSha, GithubRepoName, LabelTrigger};
-use crate::{BorsContext, PgDbClient};
+use crate::{BorsContext, DbClient};
 use anyhow::Context;
 use octocrab::models::CheckRunId;
 use octocrab::params::checks::{CheckRunConclusion, CheckRunStatus};
@@ -198,7 +198,7 @@ pub async fn handle_build_queue_event(
 
 async fn maybe_timeout_build(
     repo: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     build: &BuildModel,
     pr: &PullRequestModel,
     timeout: Duration,
@@ -255,7 +255,7 @@ struct CompletionTrigger {
 /// Returns true if the build was completed.
 async fn maybe_complete_build(
     repo: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     build: &BuildModel,
     pr: &PullRequestModel,
     merge_queue_tx: &MergeQueueSender,

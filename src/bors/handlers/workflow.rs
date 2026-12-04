@@ -11,14 +11,14 @@ use crate::database::{BuildModel, BuildStatus, PullRequestModel, WorkflowStatus}
 use crate::ec2::{Ec2InstanceStartData, InstanceSpawnKind, ParsedLabel, start_ec2_github_runner};
 use crate::github::CommitSha;
 use crate::github::api::client::{GithubRepositoryClient, WorkflowSource};
-use crate::{BorsContext, PgDbClient};
+use crate::{BorsContext, DbClient};
 use octocrab::models::workflows::Status;
 use std::sync::Arc;
 use std::time::Duration;
 
 pub(super) async fn handle_workflow_started(
     repo: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     payload: WorkflowRunStarted,
 ) -> anyhow::Result<()> {
     if !is_bors_observed_branch(&payload.branch) {
@@ -69,7 +69,7 @@ pub(super) async fn handle_workflow_started(
 
 async fn add_workflow_links_to_build_start_comment(
     repo: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     build: &BuildModel,
     payload: WorkflowRunStarted,
 ) -> anyhow::Result<()> {
@@ -111,7 +111,7 @@ async fn add_workflow_links_to_build_start_comment(
 
 pub(super) async fn handle_workflow_completed(
     repo: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     mut payload: WorkflowRunCompleted,
     build_queue_tx: &BuildQueueSender,
 ) -> anyhow::Result<()> {
@@ -154,7 +154,7 @@ pub(super) async fn handle_workflow_completed(
 
 pub(super) async fn handle_workflow_job_started(
     ctx: &BorsContext,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     repo: Arc<RepositoryState>,
     payload: WorkflowJobStarted,
 ) -> anyhow::Result<()> {
@@ -182,7 +182,7 @@ pub(super) async fn handle_workflow_job_started(
 /// workflow job.
 async fn try_start_ec2_instance(
     ctx: &BorsContext,
-    db: &PgDbClient,
+    db: &DbClient,
     repo: &RepositoryState,
     payload: &WorkflowJobStarted,
     build_kind: BuildKind,
@@ -268,7 +268,7 @@ pub(super) async fn handle_workflow_job_completed(
 /// in-memory job cache.
 pub(super) async fn reload_workflow_job_cache(
     ctx: &BorsContext,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     repo: Arc<RepositoryState>,
 ) -> anyhow::Result<()> {
     let job_cache = ctx.get_job_cache();
@@ -350,7 +350,7 @@ pub enum AutoBuildCancelReason {
 /// If the function returns `None`, there was no pending build happening on the PR.
 pub async fn maybe_cancel_auto_build(
     client: &GithubRepositoryClient,
-    db: &PgDbClient,
+    db: &DbClient,
     pr: &PullRequestModel,
     reason: AutoBuildCancelReason,
 ) -> anyhow::Result<Option<String>> {
@@ -414,13 +414,13 @@ mod tests {
     use std::time::Duration;
 
     use crate::database::operations::get_all_workflows;
-    use crate::database::{PgDuration, WorkflowStatus};
+    use crate::database::{DbDuration, WorkflowStatus};
     use crate::github::CommitSha;
     use crate::tests::{BorsBuilder, BorsTester, GitHub, default_repo_name};
     use crate::tests::{WorkflowEvent, run_test};
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn workflow_started_unknown_build(pool: sqlx::PgPool) {
+    async fn workflow_started_unknown_build(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool.clone(), async |ctx: &mut BorsTester| {
             ctx.create_branch("unknown");
             let run_id = ctx.create_workflow((), "unknown", "push");
@@ -432,7 +432,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn workflow_completed_unknown_build(pool: sqlx::PgPool) {
+    async fn workflow_completed_unknown_build(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool.clone(), async |ctx: &mut BorsTester| {
             ctx.create_branch("unknown");
             let run_id = ctx.create_workflow((), "unknown", "push");
@@ -444,7 +444,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_workflow_started(pool: sqlx::PgPool) {
+    async fn try_workflow_started(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool.clone(), async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -458,7 +458,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_workflow_start_twice(pool: sqlx::PgPool) {
+    async fn try_workflow_start_twice(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool.clone(), async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -475,7 +475,7 @@ mod tests {
 
     // First start both workflows, then finish both of them.
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_success_multiple_workflows_per_suite_1(pool: sqlx::PgPool) {
+    async fn try_success_multiple_workflows_per_suite_1(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -506,7 +506,7 @@ mod tests {
 
     // First start and finish the first workflow, then do the same for the second one.
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_success_multiple_workflows_per_suite_2(pool: sqlx::PgPool) {
+    async fn try_success_multiple_workflows_per_suite_2(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -537,7 +537,7 @@ mod tests {
 
     // Finish the build early when we encounter the first failure
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_failure_multiple_workflows_early(pool: sqlx::PgPool) {
+    async fn try_failure_multiple_workflows_early(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -558,7 +558,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn min_ci_time_mark_too_short_workflow_as_failed(pool: sqlx::PgPool) {
+    async fn min_ci_time_mark_too_short_workflow_as_failed(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::default().append_to_default_config(
                 r#"
@@ -586,7 +586,7 @@ min_ci_time = 10
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn min_ci_time_ignore_failed_workflow(pool: sqlx::PgPool) {
+    async fn min_ci_time_ignore_failed_workflow(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::default().append_to_default_config(
                 r#"
@@ -611,7 +611,7 @@ min_ci_time = 10
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn min_ci_time_ignore_long_enough_workflow(pool: sqlx::PgPool) {
+    async fn min_ci_time_ignore_long_enough_workflow(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::default().append_to_default_config(
                 r#"
@@ -640,7 +640,7 @@ min_ci_time = 20
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn build_success_duration(pool: sqlx::PgPool) {
+    async fn build_success_duration(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -659,7 +659,7 @@ min_ci_time = 20
                 )
                 .await?
                 .expect("Build not found");
-            assert_eq!(build.duration, Some(PgDuration(Duration::from_secs(100))));
+            assert_eq!(build.duration, Some(DbDuration(Duration::from_secs(100))));
 
             Ok(())
         })
@@ -667,7 +667,7 @@ min_ci_time = 20
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn build_failed_duration(pool: sqlx::PgPool) {
+    async fn build_failed_duration(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -686,7 +686,7 @@ min_ci_time = 20
                 )
                 .await?
                 .expect("Build not found");
-            assert_eq!(build.duration, Some(PgDuration(Duration::from_secs(100))));
+            assert_eq!(build.duration, Some(DbDuration(Duration::from_secs(100))));
 
             Ok(())
         })
@@ -694,7 +694,7 @@ min_ci_time = 20
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn ignore_pull_request_event_workflow(pool: sqlx::PgPool) {
+    async fn ignore_pull_request_event_workflow(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool.clone(), async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;

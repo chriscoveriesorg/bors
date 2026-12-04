@@ -1,4 +1,4 @@
-use crate::PgDbClient;
+use crate::DbClient;
 use crate::bors::command::SquashCommitMessage;
 use crate::bors::comment::CommentTag;
 use crate::bors::gitops_queue::{
@@ -31,7 +31,7 @@ pub(super) type AfterSquashCallback =
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn command_squash(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     pr: PullRequestData<'_>,
     author: &GithubUser,
     commit_message: SquashCommitMessage,
@@ -460,7 +460,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_non_author_non_reviewer(pool: sqlx::PgPool) {
+    async fn squash_non_author_non_reviewer(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.post_comment(Comment::new((), "@bors squash").with_author(User::try_user()))
                 .await?;
@@ -474,7 +474,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_maintainers_can_edit_disabled(pool: sqlx::PgPool) {
+    async fn squash_maintainers_can_edit_disabled(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| pr.maintainers_can_modify = false);
             ctx.post_comment("@bors squash").await?;
@@ -488,7 +488,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_non_fork_pr(pool: sqlx::PgPool) {
+    async fn squash_non_fork_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| pr.head_repository = None);
             ctx.post_comment(Comment::new((), "@bors squash")).await?;
@@ -502,7 +502,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_tested_pr(pool: sqlx::PgPool) {
+    async fn squash_tested_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -517,7 +517,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_too_many_commits(pool: sqlx::PgPool) {
+    async fn squash_too_many_commits(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| {
                 let commits = (0..250).map(|num| Commit::new(&format!("sha-{num}"), &num.to_string())).collect();
@@ -534,7 +534,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_single_commit(pool: sqlx::PgPool) {
+    async fn squash_single_commit(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors squash").await?;
             ctx.run_gitop_queue().await?;
@@ -564,7 +564,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_two_commits(pool: sqlx::PgPool) {
+    async fn squash_two_commits(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| {
                 pr.title = "Foobar".to_string();
@@ -606,7 +606,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_reviewer(pool: sqlx::PgPool) {
+    async fn squash_reviewer(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| pr.add_commits(vec![Commit::from_sha("foo")]));
             ctx.post_comment(Comment::new((), "@bors squash").with_author(User::reviewer()))
@@ -637,7 +637,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_pending_git_op_same_pr(pool: sqlx::PgPool) {
+    async fn squash_pending_git_op_same_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| pr.add_commits(vec![Commit::from_sha("foo")]));
 
@@ -659,7 +659,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_twice(pool: sqlx::PgPool) {
+    async fn squash_twice(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| pr.add_commits(vec![Commit::from_sha("foo")]));
 
@@ -689,7 +689,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_queue_full(pool: sqlx::PgPool) {
+    async fn squash_queue_full(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             let pr2 = open_fork_pr(ctx).await?;
             let pr3 = open_fork_pr(ctx).await?;
@@ -718,7 +718,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_hide_squash_started_comment(pool: sqlx::PgPool) {
+    async fn squash_hide_squash_started_comment(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| pr.add_commits(vec![Commit::from_sha("foo")]));
             ctx.post_comment("@bors squash").await?;
@@ -737,7 +737,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_unapprove(pool: sqlx::PgPool) {
+    async fn squash_unapprove(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| {
                 pr.add_commits(vec![Commit::from_sha("sha2")]);
@@ -762,7 +762,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_custom_message(pool: sqlx::PgPool) {
+    async fn squash_custom_message(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| {
                 pr.add_commits(vec![Commit::from_sha("sha2")]);
@@ -784,7 +784,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_description_message(pool: sqlx::PgPool) {
+    async fn squash_description_message(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| {
                 pr.title = "This is the title".to_string();
@@ -806,7 +806,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_commits_message(pool: sqlx::PgPool) {
+    async fn squash_commits_message(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| {
                 pr.add_commits(vec![
@@ -837,7 +837,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_add_coauthored_by(pool: sqlx::PgPool) {
+    async fn squash_add_coauthored_by(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| {
                 let pr_author = pr.head_branch_copy().get_commit().author().clone();
@@ -878,7 +878,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_add_coauthored_by_from_commit_messages(pool: sqlx::PgPool) {
+    async fn squash_add_coauthored_by_from_commit_messages(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| {
                 let pr_author = pr.head_branch_copy().get_commit().author().clone();
@@ -931,7 +931,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_normalize_message(pool: sqlx::PgPool) {
+    async fn squash_normalize_message(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| {
                 pr.description = r#"
@@ -968,7 +968,7 @@ also include this pls
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_approve_push_webhook(pool: sqlx::PgPool) {
+    async fn squash_approve_push_webhook(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| {
                 pr.title = "Foobar".to_string();
@@ -1006,7 +1006,7 @@ also include this pls
 
     // Regression test for https://rust-lang.zulipchat.com/#narrow/channel/496228-t-infra.2Fbors/topic/Labeling.20misbehavior.3F/with/628506958
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_approve_do_not_apply_unapprove_labels(pool: sqlx::PgPool) {
+    async fn squash_approve_do_not_apply_unapprove_labels(pool: sqlx::Pool<crate::database::Db>) {
         let gh = squash_state().append_to_default_config(
             r#"
 [labels]
@@ -1046,7 +1046,7 @@ unapproved = ["-approved", "+unapproved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn squash_approve_reload_github_head_sha(pool: sqlx::PgPool) {
+    async fn squash_approve_reload_github_head_sha(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, squash_state()), async |ctx: &mut BorsTester| {
             ctx.modify_repo((), |repo| repo.default_pr_ci = false);
             ctx.modify_pr_in_gh((), |pr| {

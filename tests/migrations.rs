@@ -1,3 +1,5 @@
+#![cfg(feature = "postgres")]
+
 use itertools::Itertools;
 use sqlparser::ast::{
     AlterColumnOperation, AlterTable, AlterTableOperation, ColumnOption, Ident, ObjectName,

@@ -1,4 +1,4 @@
-use crate::PgDbClient;
+use crate::DbClient;
 use crate::bors::event::{
     PullRequestAssigned, PullRequestClosed, PullRequestComment, PullRequestConvertedToDraft,
     PullRequestEdited, PullRequestMerged, PullRequestOpened, PullRequestPushed,
@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 pub(super) async fn handle_pull_request_edited(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     mergeability_queue: &MergeabilityQueueSender,
     payload: PullRequestEdited,
 ) -> anyhow::Result<()> {
@@ -53,7 +53,7 @@ pub(super) async fn handle_pull_request_edited(
 
 pub(super) async fn handle_push_to_pull_request(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     mergeability_queue: &MergeabilityQueueSender,
     payload: PullRequestPushed,
 ) -> anyhow::Result<()> {
@@ -85,7 +85,7 @@ pub(super) async fn handle_push_to_pull_request(
 
 pub(super) async fn handle_pull_request_opened(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     ctx: Arc<BorsContext>,
     senders: &QueueSenders,
     payload: PullRequestOpened,
@@ -126,7 +126,7 @@ pub(super) async fn handle_pull_request_opened(
 
 pub(super) async fn handle_pull_request_closed(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     payload: PullRequestClosed,
 ) -> anyhow::Result<()> {
     // The status is already closed on GitHub, so we can just upsert it
@@ -147,7 +147,7 @@ pub(super) async fn handle_pull_request_closed(
 
 pub(super) async fn handle_pull_request_merged(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     payload: PullRequestMerged,
 ) -> anyhow::Result<()> {
     db.set_pr_status(
@@ -160,7 +160,7 @@ pub(super) async fn handle_pull_request_merged(
 
 pub(super) async fn handle_pull_request_reopened(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     mergeability_queue: &MergeabilityQueueSender,
     payload: PullRequestReopened,
 ) -> anyhow::Result<()> {
@@ -176,7 +176,7 @@ pub(super) async fn handle_pull_request_reopened(
 
 pub(super) async fn handle_pull_request_converted_to_draft(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     payload: PullRequestConvertedToDraft,
 ) -> anyhow::Result<()> {
     db.set_pr_status(
@@ -189,7 +189,7 @@ pub(super) async fn handle_pull_request_converted_to_draft(
 
 pub(super) async fn handle_pull_request_assigned(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     payload: PullRequestAssigned,
 ) -> anyhow::Result<()> {
     db.set_pr_assignees(
@@ -207,7 +207,7 @@ pub(super) async fn handle_pull_request_assigned(
 
 pub(super) async fn handle_pull_request_unassigned(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     payload: PullRequestUnassigned,
 ) -> anyhow::Result<()> {
     db.set_pr_assignees(
@@ -225,7 +225,7 @@ pub(super) async fn handle_pull_request_unassigned(
 
 pub(super) async fn handle_pull_request_ready_for_review(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     payload: PullRequestReadyForReview,
 ) -> anyhow::Result<()> {
     db.set_pr_status(
@@ -240,7 +240,7 @@ pub(super) async fn handle_pull_request_ready_for_review(
 /// This is used to handle pushes to base branches.
 pub(super) async fn handle_push_to_branch(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     mergeability_queue: &MergeabilityQueueSender,
     payload: PushToBranch,
 ) -> anyhow::Result<()> {
@@ -271,7 +271,7 @@ pub(super) async fn handle_push_to_branch(
 /// Try to find a merged PR that might have produced a build with the given commit SHA.
 async fn find_pr_by_merged_commit(
     repo_state: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     sha: CommitSha,
 ) -> anyhow::Result<Option<PullRequestModel>> {
     let Some(build) = db
@@ -294,7 +294,7 @@ async fn find_pr_by_merged_commit(
 async fn process_pr_description_commands(
     payload: &PullRequestOpened,
     repo: Arc<RepositoryState>,
-    database: Arc<PgDbClient>,
+    database: Arc<DbClient>,
     ctx: Arc<BorsContext>,
     senders: &QueueSenders,
 ) -> anyhow::Result<()> {
@@ -331,7 +331,7 @@ mod tests {
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn unapprove_on_base_edited(pool: sqlx::PgPool) {
+    async fn unapprove_on_base_edited(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             let branch = ctx.create_branch("beta");
@@ -355,7 +355,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn edit_pr_do_nothing_when_base_not_edited(pool: sqlx::PgPool) {
+    async fn edit_pr_do_nothing_when_base_not_edited(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.edit_pr((), |_| {}).await?;
@@ -367,7 +367,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn change_pr_base_branch_warning(pool: sqlx::PgPool) {
+    async fn change_pr_base_branch_warning(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let branch = ctx.create_branch("beta");
             ctx.edit_pr((), |pr| {
@@ -382,7 +382,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn unapprove_on_push(pool: sqlx::PgPool) {
+    async fn unapprove_on_push(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.push_to_pr((), Commit::from_sha("foo")).await?;
@@ -402,7 +402,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn push_to_pr_do_nothing_when_not_approved(pool: sqlx::PgPool) {
+    async fn push_to_pr_do_nothing_when_not_approved(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.push_to_pr((), Commit::from_sha("foo")).await?;
 
@@ -413,7 +413,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn push_to_pr_do_nothing_when_build_failed(pool: sqlx::PgPool) {
+    async fn push_to_pr_do_nothing_when_build_failed(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -430,7 +430,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn push_to_pr_do_not_send_mergeability_notification(pool: sqlx::PgPool) {
+    async fn push_to_pr_do_not_send_mergeability_notification(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.push_to_branch(default_branch_name(), Commit::new("sha", "foo"))
@@ -453,7 +453,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn push_to_pr_hide_previous_mergeability_notification(pool: sqlx::PgPool) {
+    async fn push_to_pr_hide_previous_mergeability_notification(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.push_to_branch(default_branch_name(), Commit::new("sha", "foo"))
@@ -479,7 +479,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn edit_pr_while_in_mergeability_queue(pool: sqlx::PgPool) {
+    async fn edit_pr_while_in_mergeability_queue(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.approve(pr2.id()).await?;
@@ -507,7 +507,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn edit_pr_while_not_in_mergeability_queue(pool: sqlx::PgPool) {
+    async fn edit_pr_while_not_in_mergeability_queue(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.approve(pr2.id()).await?;
@@ -534,7 +534,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn store_base_branch_on_pr_opened(pool: sqlx::PgPool) {
+    async fn store_base_branch_on_pr_opened(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx.open_pr((), |_| {}).await?;
             ctx.wait_for_pr(pr.id(), |pr| {
@@ -547,7 +547,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn update_base_branch_on_pr_edited(pool: sqlx::PgPool) {
+    async fn update_base_branch_on_pr_edited(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let branch = ctx.create_branch("foo");
             ctx.edit_pr((), |pr| {
@@ -561,7 +561,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn update_mergeability_state_on_pr_edited(pool: sqlx::PgPool) {
+    async fn update_mergeability_state_on_pr_edited(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.edit_pr((), |pr| {
                 pr.mergeable_state = OctocrabMergeableState::Dirty;
@@ -577,7 +577,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn open_close_and_reopen_pr(pool: sqlx::PgPool) {
+    async fn open_close_and_reopen_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx.open_pr((), |_| {}).await?;
             ctx.wait_for_pr(pr.id(), |pr| pr.status == PullRequestStatus::Open)
@@ -594,7 +594,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn unapprove_on_close(pool: sqlx::PgPool) {
+    async fn unapprove_on_close(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.set_pr_status_closed(()).await?;
@@ -606,7 +606,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn open_draft_pr_and_convert_to_ready_for_review(pool: sqlx::PgPool) {
+    async fn open_draft_pr_and_convert_to_ready_for_review(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx
                 .open_pr(default_repo_name(), |pr| {
@@ -624,7 +624,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn open_pr_and_convert_to_draft(pool: sqlx::PgPool) {
+    async fn open_pr_and_convert_to_draft(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx.open_pr((), |_| {}).await?;
             ctx.wait_for_pr(pr.id(), |pr| pr.status == PullRequestStatus::Open)
@@ -638,7 +638,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn assign_pr_updates_assignees(pool: sqlx::PgPool) {
+    async fn assign_pr_updates_assignees(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx.open_pr((), |_| {}).await?;
             ctx.wait_for_pr(pr.id(), |pr| pr.assignees.is_empty())
@@ -652,7 +652,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn unassign_pr_updates_assignees(pool: sqlx::PgPool) {
+    async fn unassign_pr_updates_assignees(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx.open_pr((), |_| {}).await?;
             ctx.assign_pr(pr.id(), User::reviewer()).await?;
@@ -667,7 +667,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn open_and_merge_pr(pool: sqlx::PgPool) {
+    async fn open_and_merge_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx.open_pr((), |_| {}).await?;
             ctx.wait_for_pr(pr.id(), |pr| pr.status == PullRequestStatus::Open)
@@ -681,7 +681,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn mergeability_queue_processes_pr_base_change(pool: sqlx::PgPool) {
+    async fn mergeability_queue_processes_pr_base_change(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let branch = ctx.create_branch("beta");
             ctx.edit_pr((), |pr| {
@@ -702,7 +702,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn enqueue_prs_on_push_to_branch(pool: sqlx::PgPool) {
+    async fn enqueue_prs_on_push_to_branch(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx
                 .open_pr(default_repo_name(), |pr| {
@@ -726,7 +726,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn conflict_message_disabled_in_config(pool: sqlx::PgPool) {
+    async fn conflict_message_disabled_in_config(pool: sqlx::Pool<crate::database::Db>) {
         let gh = GitHub::default().with_default_config(
             r#"
 report_merge_conflicts = false
@@ -750,7 +750,7 @@ report_merge_conflicts = false
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn conflict_message_unknown_sha(pool: sqlx::PgPool) {
+    async fn conflict_message_unknown_sha(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx
                 .open_pr(default_repo_name(), |pr| {
@@ -775,7 +775,7 @@ report_merge_conflicts = false
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn conflict_message_unknown_sha_approved(pool: sqlx::PgPool) {
+    async fn conflict_message_unknown_sha_approved(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx
                 .open_pr(default_repo_name(), |_| {})
@@ -802,7 +802,7 @@ report_merge_conflicts = false
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn conflict_message_known_sha(pool: sqlx::PgPool) {
+    async fn conflict_message_known_sha(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr2 = ctx
                 .open_pr((), |_| {})
@@ -837,7 +837,7 @@ report_merge_conflicts = false
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn conflict_label(pool: sqlx::PgPool) {
+    async fn conflict_label(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::default().append_to_default_config(
                 r#"
@@ -866,7 +866,7 @@ conflict = ["+conflict"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn enqueue_prs_on_pr_opened(pool: sqlx::PgPool) {
+    async fn enqueue_prs_on_pr_opened(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx
                 .open_pr(default_repo_name(), |pr| {
@@ -883,7 +883,7 @@ conflict = ["+conflict"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn enqueue_prs_on_pr_reopened(pool: sqlx::PgPool) {
+    async fn enqueue_prs_on_pr_reopened(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| {
                 pr.mergeable_state = OctocrabMergeableState::Unknown;
@@ -904,7 +904,7 @@ conflict = ["+conflict"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn enqueue_prs_on_push_to_pr(pool: sqlx::PgPool) {
+    async fn enqueue_prs_on_push_to_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.push_to_pr((), Commit::from_sha("foo")).await?;
             ctx.wait_for_pr((), |pr| pr.mergeable_status() == MergeableState::Unknown)
@@ -920,7 +920,7 @@ conflict = ["+conflict"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn cancel_pending_auto_build_on_push_comment(pool: sqlx::PgPool) {
+    async fn cancel_pending_auto_build_on_push_comment(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -945,7 +945,7 @@ conflict = ["+conflict"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn cancel_pending_auto_build_on_push_error_comment(pool: sqlx::PgPool) {
+    async fn cancel_pending_auto_build_on_push_error_comment(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.modify_repo((), |repo| {
                 repo.workflow_cancel_error = true;
@@ -969,7 +969,7 @@ conflict = ["+conflict"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn cancel_pending_auto_build_on_push_updates_check_run(pool: sqlx::PgPool) {
+    async fn cancel_pending_auto_build_on_push_updates_check_run(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -991,7 +991,7 @@ conflict = ["+conflict"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn cancel_pending_auto_build_on_close(pool: sqlx::PgPool) {
+    async fn cancel_pending_auto_build_on_close(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -1014,7 +1014,7 @@ conflict = ["+conflict"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn process_bors_commands_in_pr_description(pool: sqlx::PgPool) {
+    async fn process_bors_commands_in_pr_description(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx
                 .open_pr(default_repo_name(), |pr| {

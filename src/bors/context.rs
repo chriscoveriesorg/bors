@@ -4,11 +4,11 @@ use super::{RepositoryState, RepositoryStore};
 use crate::bors::gitops::Git;
 use crate::bors::job_cache::AutoWorkflowJobCache;
 use crate::ec2::Ec2Context;
-use crate::{PgDbClient, ZulipClient, bors::command::CommandParser, github::GithubRepoName};
+use crate::{DbClient, ZulipClient, bors::command::CommandParser, github::GithubRepoName};
 
 pub struct BorsContext {
     pub parser: CommandParser,
-    pub db: Arc<PgDbClient>,
+    pub db: Arc<DbClient>,
     pub repositories: Arc<RepositoryStore>,
     git: Option<Git>,
     web_url: String,
@@ -20,7 +20,7 @@ pub struct BorsContext {
 impl BorsContext {
     pub fn new(
         parser: CommandParser,
-        db: Arc<PgDbClient>,
+        db: Arc<DbClient>,
         repositories: Arc<RepositoryStore>,
         git: Option<Git>,
         web_url: &str,

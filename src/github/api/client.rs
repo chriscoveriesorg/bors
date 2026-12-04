@@ -12,7 +12,7 @@ use std::fmt::Debug;
 use std::time::Duration;
 use tracing::log;
 
-use crate::PgDbClient;
+use crate::DbClient;
 use crate::bors::event::PullRequestComment;
 use crate::bors::{Comment, PullRequestStatus, WorkflowRun};
 use crate::config::{CONFIG_FILE_PATH, RepositoryConfig, deserialize_config};
@@ -315,7 +315,7 @@ impl GithubRepositoryClient {
         &self,
         pr: PullRequestNumber,
         comment: Comment,
-        db: &PgDbClient,
+        db: &DbClient,
     ) -> anyhow::Result<octocrab::models::issues::Comment> {
         let gh_comment = perform_retryable("post_comment", RetryMethod::default(), || async {
             self.client

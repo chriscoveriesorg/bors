@@ -29,5 +29,18 @@ jobs:
         with:
           toolchain: 1.98.1
 
+      - name: Create SQLite compile-time database
+        run: |
+          python3 - <<'PY'
+          import sqlite3
+          from pathlib import Path
+
+          db = sqlite3.connect('/tmp/bors-sqlite-compile.db')
+          db.executescript(Path('migrations-sqlite/20261204000000_initial.sql').read_text())
+          db.commit()
+          PY
+
       - name: Run SQLite schema tests
-        run: cargo test --features sqlite --test sqlite_schema --locked
+        env:
+          DATABASE_URL: sqlite:///tmp/bors-sqlite-compile.db
+        run: cargo test --no-default-features --features sqlite --test sqlite_schema --locked

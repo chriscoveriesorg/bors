@@ -1,5 +1,5 @@
 use super::{CommitSha, GithubRepoName, PullRequest, PullRequestNumber};
-use crate::PgDbClient;
+use crate::DbClient;
 use crate::bors::{BuildKind, RollupMode, make_text_ignored_by_bors, normalize_merge_message};
 use crate::database::{BuildModel, QueueStatus, RegisterRollupMemberParams};
 use crate::github::api::client::GithubRepositoryClient;
@@ -103,7 +103,7 @@ where
 }
 
 pub async fn oauth_callback_handler(
-    State(db): State<Arc<PgDbClient>>,
+    State(db): State<Arc<DbClient>>,
     State(oauth): State<Option<OAuthClient>>,
     State(ServerStateRef(state)): State<ServerStateRef>,
     Query(callback): Query<OAuthCallbackQuery>,
@@ -174,7 +174,7 @@ pub async fn oauth_callback_handler(
 /// Creates a rollup PR by merging multiple approved PRs into a single branch
 /// in the user's fork, then opens a PR to the upstream repository.
 async fn create_rollup(
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     rollup_state: OAuthRollupState,
     web_url: &str,
     gh_client: &GithubRepositoryClient,
@@ -455,7 +455,7 @@ async fn create_rollup(
 }
 
 async fn find_pending_auto_build(
-    db: &PgDbClient,
+    db: &DbClient,
     repo: &GithubRepoName,
     base_branch: &str,
 ) -> anyhow::Result<Option<(BuildModel, PullRequestNumber)>> {
@@ -573,7 +573,7 @@ pub mod tests {
     use std::collections::{HashMap, HashSet};
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_missing_fork(pool: sqlx::PgPool) {
+    async fn rollup_missing_fork(pool: sqlx::Pool<crate::database::Db>) {
         let mut gh = GitHub::default();
         gh.add_user(rollup_user());
         gh.get_repo(())
@@ -599,7 +599,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_non_rollupable_pr(pool: sqlx::PgPool) {
+    async fn rollup_non_rollupable_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr1 = ctx.open_pr((), |_| {}).await?;
             let pr2 = ctx.open_pr((), |_| {}).await?;
@@ -617,7 +617,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_nonexistent_pr(pool: sqlx::PgPool) {
+    async fn rollup_nonexistent_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             ctx.api_request(rollup_request(
                 &rollup_user().name,
@@ -633,7 +633,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_too_many_prs(pool: sqlx::PgPool) {
+    async fn rollup_too_many_prs(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let prs = (1..60).map(PullRequestNumber).collect::<Vec<_>>();
             ctx.api_request(rollup_request(
@@ -650,7 +650,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_missing_review_permissions(pool: sqlx::PgPool) {
+    async fn rollup_missing_review_permissions(pool: sqlx::Pool<crate::database::Db>) {
         let mut gh = GitHub::default();
         gh.add_user(rollup_user());
         run_test((pool, gh), async |ctx: &mut BorsTester| {
@@ -668,7 +668,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_merge_conflict(pool: sqlx::PgPool) {
+    async fn rollup_merge_conflict(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             ctx.modify_repo(fork_repo(), |repo| {
                 let mut n = 0;
@@ -728,7 +728,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_pending_auto_build_conflict(pool: sqlx::PgPool) {
+    async fn rollup_pending_auto_build_conflict(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -770,7 +770,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_pending_auto_build_mergeable(pool: sqlx::PgPool) {
+    async fn rollup_pending_auto_build_mergeable(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -791,7 +791,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_pending_auto_conflict_check_is_best_effort(pool: sqlx::PgPool) {
+    async fn rollup_pending_auto_conflict_check_is_best_effort(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -815,7 +815,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_pending_auto_conflict_restoration_failure_aborts_creation(pool: sqlx::PgPool) {
+    async fn rollup_pending_auto_conflict_restoration_failure_aborts_creation(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -843,7 +843,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_different_base_branch(pool: sqlx::PgPool) {
+    async fn rollup_different_base_branch(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let beta = ctx.create_branch("beta");
             let pr2 = ctx.open_pr((), |_| {}).await?;
@@ -883,7 +883,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_recover_merge_error(pool: sqlx::PgPool) {
+    async fn rollup_recover_merge_error(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             let pr3 = ctx.open_pr((), |_| {}).await?;
@@ -927,7 +927,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup(pool: sqlx::PgPool) {
+    async fn rollup(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             let pr3 = ctx.open_pr((), |_| {}).await?;
@@ -970,7 +970,7 @@ pub mod tests {
     /// Ensure that a PR can be associated to multiple rollups.
     /// This can happen when opening a new rollup similar to an existing one, before closing the old one.
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn multiple_rollups_same_pr(pool: sqlx::PgPool) {
+    async fn multiple_rollups_same_pr(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             let pr3 = ctx.open_pr((), |_| {}).await?;
@@ -1011,7 +1011,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_order_by_priority(pool: sqlx::PgPool) {
+    async fn rollup_order_by_priority(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             let pr3 = ctx.open_pr((), |_| {}).await?;
@@ -1051,7 +1051,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_duplicates(pool: sqlx::PgPool) {
+    async fn rollup_duplicates(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             let pr3 = ctx.open_pr((), |_| {}).await?;
@@ -1080,7 +1080,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_remove_homu_ignore_block(pool: sqlx::PgPool) {
+    async fn rollup_remove_homu_ignore_block(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx
                 .open_pr((), |pr| {
@@ -1136,7 +1136,7 @@ also include this pls"
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_marked_as_rollup_never(pool: sqlx::PgPool) {
+    async fn rollup_marked_as_rollup_never(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.approve(pr2.id()).await?;
@@ -1151,7 +1151,7 @@ also include this pls"
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_mark_as_rollup_always(pool: sqlx::PgPool) {
+    async fn rollup_mark_as_rollup_always(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.approve(pr2.id()).await?;
@@ -1168,7 +1168,7 @@ also include this pls"
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_mark_as_rollup_always_in_approve(pool: sqlx::PgPool) {
+    async fn rollup_mark_as_rollup_always_in_approve(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.approve(pr2.id()).await?;
@@ -1185,7 +1185,7 @@ also include this pls"
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_draft_pr(pool: sqlx::PgPool) {
+    async fn rollup_draft_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.approve(pr2.id()).await?;
@@ -1203,7 +1203,7 @@ also include this pls"
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_unapprove_member(pool: sqlx::PgPool) {
+    async fn rollup_unapprove_member(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.approve(pr2.id()).await?;
@@ -1235,7 +1235,7 @@ also include this pls"
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_unapprove_member_contained_in_multiple_rollups(pool: sqlx::PgPool) {
+    async fn rollup_unapprove_member_contained_in_multiple_rollups(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.approve(pr2.id()).await?;
@@ -1277,7 +1277,7 @@ also include this pls"
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_unapprove_member_rollup_not_approved(pool: sqlx::PgPool) {
+    async fn rollup_unapprove_member_rollup_not_approved(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.approve(pr2.id()).await?;
@@ -1300,7 +1300,7 @@ also include this pls"
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_unapprove_member_cancel_auto_build(pool: sqlx::PgPool) {
+    async fn rollup_unapprove_member_cancel_auto_build(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.approve(pr2.id()).await?;
@@ -1332,7 +1332,7 @@ also include this pls"
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_close_on_member_push(pool: sqlx::PgPool) {
+    async fn rollup_close_on_member_push(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.approve(pr2.id()).await?;
@@ -1367,7 +1367,7 @@ also include this pls"
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_close_on_member_close(pool: sqlx::PgPool) {
+    async fn rollup_close_on_member_close(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.approve(pr2.id()).await?;
@@ -1400,7 +1400,7 @@ also include this pls"
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_member_sha_failed_sanity_check(pool: sqlx::PgPool) {
+    async fn rollup_member_sha_failed_sanity_check(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.approve(pr2.id()).await?;
@@ -1445,7 +1445,7 @@ also include this pls"
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_merge_unrolled_state_waiting(pool: sqlx::PgPool) {
+    async fn rollup_merge_unrolled_state_waiting(pool: sqlx::Pool<crate::database::Db>) {
         run_test(
             (pool.clone(), rollup_state()),
             async |ctx: &mut BorsTester| {
@@ -1482,7 +1482,7 @@ also include this pls"
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_self_approve(pool: sqlx::PgPool) {
+    async fn rollup_self_approve(pool: sqlx::Pool<crate::database::Db>) {
         run_test(
             (pool.clone(), rollup_state()),
             async |ctx: &mut BorsTester| {

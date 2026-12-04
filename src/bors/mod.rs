@@ -40,7 +40,7 @@ pub mod mergeability_queue;
 pub mod process;
 pub mod unroll_queue;
 
-use crate::PgDbClient;
+use crate::DbClient;
 use crate::bors::command::{BorsCommand, QueueProperties};
 use crate::bors::comment::CommentTag;
 use crate::database::{PullRequestModel, WorkflowStatus};
@@ -442,7 +442,7 @@ pub fn create_merge_commit_message(pr: handlers::PullRequestData, merge_type: Me
 /// Hide all previous comments on the given PR with the given tag.
 async fn hide_tagged_comments(
     repo: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     pr: &PullRequestModel,
     tag: CommentTag,
 ) -> anyhow::Result<()> {

@@ -32,21 +32,140 @@ use crate::database::{
 use crate::github::PullRequestNumber;
 use crate::github::{CommitSha, GithubRepoName};
 use anyhow::Context;
+#[cfg(feature = "postgres")]
 use itertools::Either;
 use octocrab::models::UserId;
-use sqlx::PgPool;
+#[cfg(feature = "postgres")]
 use sqlx::postgres::PgAdvisoryLock;
+#[cfg(feature = "sqlite")]
+use sqlx::Row;
 use tracing::log;
+
+#[cfg(feature = "postgres")]
+use sqlx::{ConnectOptions, postgres::PgConnectOptions};
+#[cfg(feature = "sqlite")]
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+#[cfg(feature = "sqlite")]
+use std::{
+    fs::{OpenOptions, TryLockError},
+    path::PathBuf,
+    str::FromStr,
+    sync::Arc,
+    time::Duration,
+};
+
+use super::DbPool;
+
+/// Connect to the compile-time selected database and run its migrations.
+#[cfg(feature = "postgres")]
+pub async fn connect_database(connection_string: &str) -> anyhow::Result<DbClient> {
+    let mut opts: PgConnectOptions = connection_string.parse()?;
+    opts = opts.log_statements(tracing::log::LevelFilter::Trace);
+    let db = DbPool::connect_with(opts)
+        .await
+        .context("Cannot connect to database")?;
+
+    sqlx::migrate!()
+        .run(&db)
+        .await
+        .context("Cannot run database migrations")?;
+
+    Ok(DbClient::new(db))
+}
+
+/// Connect to the compile-time selected database and run its migrations.
+#[cfg(feature = "sqlite")]
+pub async fn connect_database(connection_string: &str) -> anyhow::Result<DbClient> {
+    let mut opts = SqliteConnectOptions::from_str(connection_string)?
+        .create_if_missing(true)
+        .foreign_keys(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .busy_timeout(Duration::from_secs(5));
+    opts = opts.log_statements(tracing::log::LevelFilter::Trace);
+    let db = SqlitePoolOptions::new()
+        .max_connections(5)
+        .connect_with(opts)
+        .await
+        .context("Cannot connect to database")?;
+
+    sqlx::migrate!("./migrations-sqlite")
+        .run(&db)
+        .await
+        .context("Cannot run database migrations")?;
+
+    let client = DbClient::new(db);
+    client.lock_dir().await?;
+    Ok(client)
+}
 
 /// Provides access to a database using sqlx operations.
 #[derive(Clone)]
-pub struct PgDbClient {
-    pub(super) pool: PgPool,
+pub struct DbClient {
+    pub(super) pool: DbPool,
+    #[cfg(feature = "sqlite")]
+    lock_dir: Arc<tokio::sync::OnceCell<PathBuf>>,
 }
 
-impl PgDbClient {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+impl DbClient {
+    pub fn new(pool: DbPool) -> Self {
+        #[cfg(feature = "sqlite")]
+        {
+            Self {
+                pool,
+                lock_dir: Arc::new(tokio::sync::OnceCell::new()),
+            }
+        }
+        #[cfg(not(feature = "sqlite"))]
+        {
+            Self { pool }
+        }
+    }
+
+    #[cfg(feature = "sqlite")]
+    async fn lock_dir(&self) -> anyhow::Result<&PathBuf> {
+        self.lock_dir
+            .get_or_try_init(|| async {
+                let rows = sqlx::query("PRAGMA database_list")
+                    .fetch_all(&self.pool)
+                    .await?;
+                let database_file = rows.iter().find_map(|row| {
+                    let name: String = row.try_get("name").ok()?;
+                    if name != "main" {
+                        return None;
+                    }
+                    row.try_get::<String, _>("file")
+                        .ok()
+                        .filter(|file| !file.is_empty())
+                });
+
+                let lock_dir = if let Some(file) = database_file {
+                    let path = PathBuf::from(file);
+                    let path = path.canonicalize().unwrap_or(path);
+                    let parent = path.parent().ok_or_else(|| {
+                        anyhow::anyhow!("SQLite database path has no parent: {}", path.display())
+                    })?;
+                    let file_name = path
+                        .file_name()
+                        .ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "SQLite database path has no file name: {}",
+                                path.display()
+                            )
+                        })?
+                        .to_string_lossy();
+                    parent.join(format!(".{file_name}.bors-locks"))
+                } else {
+                    std::env::temp_dir().join(format!(
+                        "bors-sqlite-memory-{}-{:p}-locks",
+                        std::process::id(),
+                        Arc::as_ptr(&self.lock_dir)
+                    ))
+                };
+
+                tokio::fs::create_dir_all(&lock_dir).await?;
+                Ok(lock_dir)
+            })
+            .await
     }
 
     /// Tries to perform the given asynchronous operation if there is no other concurrent operation
@@ -63,40 +182,70 @@ impl PgDbClient {
         Func: AsyncFnOnce(ExclusiveLockProof) -> R,
     {
         let lock_name = match build_kind {
-            BuildKind::Try => {
-                format!("{repo}-try-build")
-            }
-            BuildKind::Auto => {
-                format!("{repo}-auto-build")
-            }
-            BuildKind::UnrolledMember => {
-                format!("{repo}-unrolled-build")
-            }
+            BuildKind::Try => format!("{repo}-try-build"),
+            BuildKind::Auto => format!("{repo}-auto-build"),
+            BuildKind::UnrolledMember => format!("{repo}-unrolled-build"),
         };
-        let lock = PgAdvisoryLock::new(&lock_name);
 
-        // Try to acquire the lock
-        let _guard = match lock
-            .try_acquire(self.pool.acquire().await?)
-            .await
-            .with_context(|| anyhow::anyhow!("Cannot acquire advisory lock {lock_name}"))?
+        #[cfg(feature = "postgres")]
         {
-            Either::Left(guard) => guard,
-            Either::Right(_conn) => {
-                // Something is doing the same operation concurrently. Immediately return.
-                return Ok(ExclusiveOperationOutcome::Skipped);
+            let lock = PgAdvisoryLock::new(&lock_name);
+
+            // Try to acquire the lock.
+            let _guard = match lock
+                .try_acquire(self.pool.acquire().await?)
+                .await
+                .with_context(|| anyhow::anyhow!("Cannot acquire advisory lock {lock_name}"))?
+            {
+                Either::Left(guard) => guard,
+                Either::Right(_conn) => {
+                    // Something is doing the same operation concurrently. Immediately return.
+                    return Ok(ExclusiveOperationOutcome::Skipped);
+                }
+            };
+            // Create lock proof.
+            let proof = ExclusiveLockProof { _proof: () };
+            // Run the "atomic" operation.
+            let res = func(proof).await;
+            // Try to unlock the lock explicitly, to avoid waiting for the next DB operation on this
+            // connection.
+            if let Err(error) = _guard.release_now().await {
+                log::error!("Cannot unlock advisory lock {lock_name}: {error:?}");
             }
-        };
-        // Create lock proof
-        let proof = ExclusiveLockProof { _proof: () };
-        // Run the "atomic" operation
-        let res = func(proof).await;
-        // Try to unlock the lock explicitly, to avoid waiting for the next DB operation on this
-        // connection.
-        if let Err(error) = _guard.release_now().await {
-            log::error!("Cannot unlock advisory lock {lock_name}: {error:?}");
+            Ok(ExclusiveOperationOutcome::Performed(res))
         }
-        Ok(ExclusiveOperationOutcome::Performed(res))
+
+        #[cfg(feature = "sqlite")]
+        {
+            use sha2::{Digest, Sha256};
+
+            let lock_dir = self.lock_dir().await?.clone();
+            let digest = Sha256::digest(lock_name.as_bytes());
+            let lock_path = lock_dir.join(format!("{digest:x}.lock"));
+            let lock_file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&lock_path)
+                .with_context(|| {
+                    anyhow::anyhow!("Cannot open exclusive lock file {}", lock_path.display())
+                })?;
+            match lock_file.try_lock() {
+                Ok(()) => {}
+                Err(TryLockError::WouldBlock) => {
+                    return Ok(ExclusiveOperationOutcome::Skipped);
+                }
+                Err(TryLockError::Error(error)) => {
+                    return Err(error).with_context(|| {
+                        anyhow::anyhow!("Cannot acquire exclusive lock {lock_name}")
+                    });
+                }
+            }
+
+            let proof = ExclusiveLockProof { _proof: () };
+            let res = func(proof).await;
+            drop(lock_file);
+            Ok(ExclusiveOperationOutcome::Performed(res))
+        }
     }
 
     pub async fn confirm_tentative_approval(&self, pr: &PullRequestModel) -> anyhow::Result<()> {

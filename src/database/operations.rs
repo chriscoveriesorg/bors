@@ -1,6 +1,6 @@
 use chrono::DateTime;
 use chrono::Utc;
-use sqlx::postgres::PgExecutor;
+use sqlx::Executor;
 use std::collections::{HashMap, HashSet};
 
 use super::DelegatedPermission;
@@ -11,7 +11,7 @@ use super::TreeState;
 use super::UpsertPullRequestParams;
 use super::WorkflowStatus;
 use super::WorkflowType;
-use super::{ApprovalInfo, ApprovalMode, PrimaryKey, UpdateBuildParams};
+use super::{ApprovalInfo, ApprovalMode, Db, DbPool, PrimaryKey, UpdateBuildParams};
 use super::{ApprovalStatus, RollupMember};
 use super::{Assignees, RegisterRollupMemberParams};
 use super::{BuildModel, UnrollState};
@@ -22,7 +22,7 @@ use crate::bors::comment::CommentTag;
 use crate::database::BuildKind;
 use crate::database::BuildStatus;
 use crate::database::DelegationStatus;
-use crate::database::PgDuration;
+use crate::database::DbDuration;
 use crate::database::RepoModel;
 use crate::database::WorkflowModel;
 use crate::github::CommitSha;
@@ -61,7 +61,7 @@ struct PullRequestRow {
     try_build_created_at: Option<DateTime<Utc>>,
     try_build_check_run_id: Option<i64>,
     try_build_kind: Option<BuildKind>,
-    try_build_duration: Option<PgDuration>,
+    try_build_duration: Option<DbDuration>,
     try_build_pr_number: Option<PullRequestNumber>,
     auto_build_id: Option<PrimaryKey>,
     auto_build_repository: Option<GithubRepoName>,
@@ -72,7 +72,7 @@ struct PullRequestRow {
     auto_build_created_at: Option<DateTime<Utc>>,
     auto_build_check_run_id: Option<i64>,
     auto_build_kind: Option<BuildKind>,
-    auto_build_duration: Option<PgDuration>,
+    auto_build_duration: Option<DbDuration>,
     auto_build_pr_number: Option<PullRequestNumber>,
     unrolled_build_id: Option<PrimaryKey>,
     unrolled_build_repository: Option<GithubRepoName>,
@@ -83,7 +83,7 @@ struct PullRequestRow {
     unrolled_build_created_at: Option<DateTime<Utc>>,
     unrolled_build_check_run_id: Option<i64>,
     unrolled_build_kind: Option<BuildKind>,
-    unrolled_build_duration: Option<PgDuration>,
+    unrolled_build_duration: Option<DbDuration>,
     unrolled_build_pr_number: Option<PullRequestNumber>,
 }
 
@@ -98,7 +98,7 @@ fn build_model_from_parts(
     created_at: Option<DateTime<Utc>>,
     check_run_id: Option<i64>,
     kind: Option<BuildKind>,
-    duration: Option<PgDuration>,
+    duration: Option<DbDuration>,
     pr_number: Option<PullRequestNumber>,
 ) -> anyhow::Result<Option<BuildModel>> {
     let Some(id) = id else {
@@ -206,7 +206,7 @@ struct WorkflowRow {
     build_created_at: Option<DateTime<Utc>>,
     build_check_run_id: Option<i64>,
     build_kind: Option<BuildKind>,
-    build_duration: Option<PgDuration>,
+    build_duration: Option<DbDuration>,
     build_pr_number: Option<PullRequestNumber>,
 }
 
@@ -294,7 +294,7 @@ struct RollupMemberForUnrollingRow {
     try_build_created_at: Option<DateTime<Utc>>,
     try_build_check_run_id: Option<i64>,
     try_build_kind: Option<BuildKind>,
-    try_build_duration: Option<PgDuration>,
+    try_build_duration: Option<DbDuration>,
     try_build_pr_number: Option<PullRequestNumber>,
     auto_build_id: Option<PrimaryKey>,
     auto_build_repository: Option<GithubRepoName>,
@@ -305,7 +305,7 @@ struct RollupMemberForUnrollingRow {
     auto_build_created_at: Option<DateTime<Utc>>,
     auto_build_check_run_id: Option<i64>,
     auto_build_kind: Option<BuildKind>,
-    auto_build_duration: Option<PgDuration>,
+    auto_build_duration: Option<DbDuration>,
     auto_build_pr_number: Option<PullRequestNumber>,
     unrolled_build_id: Option<PrimaryKey>,
     unrolled_build_repository: Option<GithubRepoName>,
@@ -316,7 +316,7 @@ struct RollupMemberForUnrollingRow {
     unrolled_build_created_at: Option<DateTime<Utc>>,
     unrolled_build_check_run_id: Option<i64>,
     unrolled_build_kind: Option<BuildKind>,
-    unrolled_build_duration: Option<PgDuration>,
+    unrolled_build_duration: Option<DbDuration>,
     unrolled_build_pr_number: Option<PullRequestNumber>,
     rollup_id: PrimaryKey,
     member: PrimaryKey,
@@ -398,7 +398,7 @@ impl RollupMemberForUnrollingRow {
 }
 
 pub(crate) async fn get_pull_request(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
     pr_number: PullRequestNumber,
 ) -> anyhow::Result<Option<PullRequestModel>> {
@@ -436,7 +436,7 @@ pub(crate) async fn get_pull_request(
         try_build.created_at AS "try_build_created_at?: DateTime<Utc>",
         try_build.check_run_id AS "try_build_check_run_id?",
         try_build.kind AS "try_build_kind?: BuildKind",
-        try_build.duration AS "try_build_duration?: PgDuration",
+        try_build.duration AS "try_build_duration?: DbDuration",
         try_build.pr_number AS "try_build_pr_number?: PullRequestNumber",
         auto_build.id AS "auto_build_id?",
         auto_build.repository AS "auto_build_repository?: GithubRepoName",
@@ -447,7 +447,7 @@ pub(crate) async fn get_pull_request(
         auto_build.created_at AS "auto_build_created_at?: DateTime<Utc>",
         auto_build.check_run_id AS "auto_build_check_run_id?",
         auto_build.kind AS "auto_build_kind?: BuildKind",
-        auto_build.duration AS "auto_build_duration?: PgDuration",
+        auto_build.duration AS "auto_build_duration?: DbDuration",
         auto_build.pr_number AS "auto_build_pr_number?: PullRequestNumber",
         unrolled_build.id AS "unrolled_build_id?",
         unrolled_build.repository AS "unrolled_build_repository?: GithubRepoName",
@@ -458,7 +458,7 @@ pub(crate) async fn get_pull_request(
         unrolled_build.created_at AS "unrolled_build_created_at?: DateTime<Utc>",
         unrolled_build.check_run_id AS "unrolled_build_check_run_id?",
         unrolled_build.kind AS "unrolled_build_kind?: BuildKind",
-        unrolled_build.duration AS "unrolled_build_duration?: PgDuration",
+        unrolled_build.duration AS "unrolled_build_duration?: DbDuration",
         unrolled_build.pr_number AS "unrolled_build_pr_number?: PullRequestNumber"
     FROM pull_request as pr
     LEFT JOIN build AS try_build ON pr.try_build_id = try_build.id
@@ -479,7 +479,7 @@ pub(crate) async fn get_pull_request(
 }
 
 pub(crate) async fn get_pull_request_by_id(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     id: PrimaryKey,
 ) -> anyhow::Result<Option<PullRequestModel>> {
     measure_db_query("get_pull_request_by_id", || async {
@@ -516,7 +516,7 @@ pub(crate) async fn get_pull_request_by_id(
         try_build.created_at AS "try_build_created_at?: DateTime<Utc>",
         try_build.check_run_id AS "try_build_check_run_id?",
         try_build.kind AS "try_build_kind?: BuildKind",
-        try_build.duration AS "try_build_duration?: PgDuration",
+        try_build.duration AS "try_build_duration?: DbDuration",
         try_build.pr_number AS "try_build_pr_number?: PullRequestNumber",
         auto_build.id AS "auto_build_id?",
         auto_build.repository AS "auto_build_repository?: GithubRepoName",
@@ -527,7 +527,7 @@ pub(crate) async fn get_pull_request_by_id(
         auto_build.created_at AS "auto_build_created_at?: DateTime<Utc>",
         auto_build.check_run_id AS "auto_build_check_run_id?",
         auto_build.kind AS "auto_build_kind?: BuildKind",
-        auto_build.duration AS "auto_build_duration?: PgDuration",
+        auto_build.duration AS "auto_build_duration?: DbDuration",
         auto_build.pr_number AS "auto_build_pr_number?: PullRequestNumber",
         unrolled_build.id AS "unrolled_build_id?",
         unrolled_build.repository AS "unrolled_build_repository?: GithubRepoName",
@@ -538,7 +538,7 @@ pub(crate) async fn get_pull_request_by_id(
         unrolled_build.created_at AS "unrolled_build_created_at?: DateTime<Utc>",
         unrolled_build.check_run_id AS "unrolled_build_check_run_id?",
         unrolled_build.kind AS "unrolled_build_kind?: BuildKind",
-        unrolled_build.duration AS "unrolled_build_duration?: PgDuration",
+        unrolled_build.duration AS "unrolled_build_duration?: DbDuration",
         unrolled_build.pr_number AS "unrolled_build_pr_number?: PullRequestNumber"
     FROM pull_request as pr
     LEFT JOIN build AS try_build ON pr.try_build_id = try_build.id
@@ -557,7 +557,7 @@ pub(crate) async fn get_pull_request_by_id(
 }
 
 pub(crate) async fn set_pr_status(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
     pr_number: PullRequestNumber,
     pr_status: PullRequestStatus,
@@ -576,8 +576,9 @@ pub(crate) async fn set_pr_status(
     .await
 }
 
+#[cfg(feature = "postgres")]
 pub(crate) async fn upsert_pull_request(
-    executor: impl PgExecutor<'_>,
+    executor: &DbPool,
     repo: &GithubRepoName,
     params: &UpsertPullRequestParams,
 ) -> anyhow::Result<PullRequestModel> {
@@ -671,7 +672,7 @@ pub(crate) async fn upsert_pull_request(
                 try_build.created_at AS "try_build_created_at?: DateTime<Utc>",
                 try_build.check_run_id AS "try_build_check_run_id?",
                 try_build.kind AS "try_build_kind?: BuildKind",
-                try_build.duration AS "try_build_duration?: PgDuration",
+                try_build.duration AS "try_build_duration?: DbDuration",
                 try_build.pr_number AS "try_build_pr_number?: PullRequestNumber",
                 auto_build.id AS "auto_build_id?",
                 auto_build.repository AS "auto_build_repository?: GithubRepoName",
@@ -682,7 +683,7 @@ pub(crate) async fn upsert_pull_request(
                 auto_build.created_at AS "auto_build_created_at?: DateTime<Utc>",
                 auto_build.check_run_id AS "auto_build_check_run_id?",
                 auto_build.kind AS "auto_build_kind?: BuildKind",
-                auto_build.duration AS "auto_build_duration?: PgDuration",
+                auto_build.duration AS "auto_build_duration?: DbDuration",
                 auto_build.pr_number AS "auto_build_pr_number?: PullRequestNumber",
                 unrolled_build.id AS "unrolled_build_id?",
                 unrolled_build.repository AS "unrolled_build_repository?: GithubRepoName",
@@ -693,7 +694,7 @@ pub(crate) async fn upsert_pull_request(
                 unrolled_build.created_at AS "unrolled_build_created_at?: DateTime<Utc>",
                 unrolled_build.check_run_id AS "unrolled_build_check_run_id?",
                 unrolled_build.kind AS "unrolled_build_kind?: BuildKind",
-                unrolled_build.duration AS "unrolled_build_duration?: PgDuration",
+                unrolled_build.duration AS "unrolled_build_duration?: DbDuration",
                 unrolled_build.pr_number AS "unrolled_build_pr_number?: PullRequestNumber"
             FROM upserted_pr as pr
             LEFT JOIN build AS try_build ON pr.try_build_id = try_build.id
@@ -718,8 +719,87 @@ pub(crate) async fn upsert_pull_request(
     .await
 }
 
+
+#[cfg(feature = "sqlite")]
+pub(crate) async fn upsert_pull_request(
+    pool: &DbPool,
+    repo: &GithubRepoName,
+    params: &UpsertPullRequestParams,
+) -> anyhow::Result<PullRequestModel> {
+    let UpsertPullRequestParams {
+        pr_number,
+        title,
+        author,
+        assignees,
+        head_branch,
+        base_branch,
+        mergeable_state,
+        status,
+    } = params;
+
+    let mergeable_state_is_stale = *mergeable_state == MergeableState::Unknown;
+
+    measure_db_query("upsert_pull_request", || async {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let id = sqlx::query_scalar!(
+            r#"
+            INSERT INTO pull_request (
+                repository,
+                number,
+                title,
+                author,
+                assignees,
+                head_branch,
+                base_branch,
+                mergeable_state,
+                mergeable_state_is_stale,
+                status
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            ON CONFLICT (repository, number)
+            DO UPDATE SET
+                title = $3,
+                author = $4,
+                assignees = $5,
+                head_branch = $6,
+                base_branch = $7,
+                mergeable_state_is_stale =
+                    CASE
+                        WHEN $9 = 1 THEN 1
+                        ELSE pull_request.mergeable_state_is_stale
+                    END,
+                status =
+                    CASE
+                        WHEN pull_request.status = 'merged' THEN pull_request.status
+                        ELSE $10
+                    END
+            RETURNING id
+            "#,
+            repo as &GithubRepoName,
+            pr_number.0 as i64,
+            title,
+            author,
+            assignees.join(","),
+            head_branch,
+            base_branch,
+            mergeable_state as _,
+            mergeable_state_is_stale,
+            status as _,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+
+        let record = get_pull_request_by_id(&mut *tx, i32::try_from(id)?)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("upserted pull request {id} disappeared"))?;
+        tx.commit().await?;
+        Ok(record)
+    })
+    .await
+}
+
 pub(crate) async fn get_nonclosed_pull_requests(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
 ) -> anyhow::Result<Vec<PullRequestModel>> {
     measure_db_query("get_nonclosed_pull_requests", || async {
@@ -756,7 +836,7 @@ pub(crate) async fn get_nonclosed_pull_requests(
                 try_build.created_at AS "try_build_created_at?: DateTime<Utc>",
                 try_build.check_run_id AS "try_build_check_run_id?",
                 try_build.kind AS "try_build_kind?: BuildKind",
-                try_build.duration AS "try_build_duration?: PgDuration",
+                try_build.duration AS "try_build_duration?: DbDuration",
                 try_build.pr_number AS "try_build_pr_number?: PullRequestNumber",
                 auto_build.id AS "auto_build_id?",
                 auto_build.repository AS "auto_build_repository?: GithubRepoName",
@@ -767,7 +847,7 @@ pub(crate) async fn get_nonclosed_pull_requests(
                 auto_build.created_at AS "auto_build_created_at?: DateTime<Utc>",
                 auto_build.check_run_id AS "auto_build_check_run_id?",
                 auto_build.kind AS "auto_build_kind?: BuildKind",
-                auto_build.duration AS "auto_build_duration?: PgDuration",
+                auto_build.duration AS "auto_build_duration?: DbDuration",
                 auto_build.pr_number AS "auto_build_pr_number?: PullRequestNumber",
                 unrolled_build.id AS "unrolled_build_id?",
                 unrolled_build.repository AS "unrolled_build_repository?: GithubRepoName",
@@ -778,7 +858,7 @@ pub(crate) async fn get_nonclosed_pull_requests(
                 unrolled_build.created_at AS "unrolled_build_created_at?: DateTime<Utc>",
                 unrolled_build.check_run_id AS "unrolled_build_check_run_id?",
                 unrolled_build.kind AS "unrolled_build_kind?: BuildKind",
-                unrolled_build.duration AS "unrolled_build_duration?: PgDuration",
+                unrolled_build.duration AS "unrolled_build_duration?: DbDuration",
                 unrolled_build.pr_number AS "unrolled_build_pr_number?: PullRequestNumber"
             FROM pull_request as pr
             LEFT JOIN build AS try_build ON pr.try_build_id = try_build.id
@@ -799,8 +879,9 @@ pub(crate) async fn get_nonclosed_pull_requests(
     .await
 }
 
+#[cfg(feature = "postgres")]
 pub(crate) async fn set_pr_mergeability_state(
-    executor: impl PgExecutor<'_>,
+    executor: &DbPool,
     repo: &GithubRepoName,
     pr_number: PullRequestNumber,
     mergeability_state: MergeableState,
@@ -832,8 +913,49 @@ pub(crate) async fn set_pr_mergeability_state(
     .await
 }
 
+
+#[cfg(feature = "sqlite")]
+pub(crate) async fn set_pr_mergeability_state(
+    pool: &DbPool,
+    repo: &GithubRepoName,
+    pr_number: PullRequestNumber,
+    mergeability_state: MergeableState,
+) -> anyhow::Result<MergeableState> {
+    measure_db_query("set_pr_mergeability_state", || async {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let previous = sqlx::query_scalar!(
+            r#"
+            SELECT mergeable_state as "mergeable_state: MergeableState"
+            FROM pull_request
+            WHERE repository = $1 AND number = $2
+            "#,
+            repo as &GithubRepoName,
+            pr_number.0 as i64,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+
+        sqlx::query!(
+            r#"
+            UPDATE pull_request
+            SET mergeable_state = $3,
+                mergeable_state_is_stale = 0
+            WHERE repository = $1 AND number = $2
+            "#,
+            repo as &GithubRepoName,
+            pr_number.0 as i64,
+            mergeability_state as _,
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(previous)
+    })
+    .await
+}
+
 pub(crate) async fn get_prs_with_stale_mergeability_or_approved(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
 ) -> anyhow::Result<Vec<PullRequestModel>> {
     measure_db_query("get_prs_with_unknown_mergeability_or_approved", || async {
@@ -870,7 +992,7 @@ pub(crate) async fn get_prs_with_stale_mergeability_or_approved(
                 try_build.created_at AS "try_build_created_at?: DateTime<Utc>",
                 try_build.check_run_id AS "try_build_check_run_id?",
                 try_build.kind AS "try_build_kind?: BuildKind",
-                try_build.duration AS "try_build_duration?: PgDuration",
+                try_build.duration AS "try_build_duration?: DbDuration",
                 try_build.pr_number AS "try_build_pr_number?: PullRequestNumber",
                 auto_build.id AS "auto_build_id?",
                 auto_build.repository AS "auto_build_repository?: GithubRepoName",
@@ -881,7 +1003,7 @@ pub(crate) async fn get_prs_with_stale_mergeability_or_approved(
                 auto_build.created_at AS "auto_build_created_at?: DateTime<Utc>",
                 auto_build.check_run_id AS "auto_build_check_run_id?",
                 auto_build.kind AS "auto_build_kind?: BuildKind",
-                auto_build.duration AS "auto_build_duration?: PgDuration",
+                auto_build.duration AS "auto_build_duration?: DbDuration",
                 auto_build.pr_number AS "auto_build_pr_number?: PullRequestNumber",
                 unrolled_build.id AS "unrolled_build_id?",
                 unrolled_build.repository AS "unrolled_build_repository?: GithubRepoName",
@@ -892,7 +1014,7 @@ pub(crate) async fn get_prs_with_stale_mergeability_or_approved(
                 unrolled_build.created_at AS "unrolled_build_created_at?: DateTime<Utc>",
                 unrolled_build.check_run_id AS "unrolled_build_check_run_id?",
                 unrolled_build.kind AS "unrolled_build_kind?: BuildKind",
-                unrolled_build.duration AS "unrolled_build_duration?: PgDuration",
+                unrolled_build.duration AS "unrolled_build_duration?: DbDuration",
                 unrolled_build.pr_number AS "unrolled_build_pr_number?: PullRequestNumber"
             FROM pull_request as pr
             LEFT JOIN build AS try_build ON pr.try_build_id = try_build.id
@@ -912,8 +1034,9 @@ pub(crate) async fn get_prs_with_stale_mergeability_or_approved(
     .await
 }
 
+#[cfg(feature = "postgres")]
 pub(crate) async fn set_stale_mergeability_status_by_base_branch(
-    executor: impl PgExecutor<'_>,
+    executor: &DbPool,
     repo: &GithubRepoName,
     base_branch: &str,
 ) -> anyhow::Result<Vec<PullRequestModel>> {
@@ -959,7 +1082,7 @@ pub(crate) async fn set_stale_mergeability_status_by_base_branch(
                 try_build.created_at AS "try_build_created_at?: DateTime<Utc>",
                 try_build.check_run_id AS "try_build_check_run_id?",
                 try_build.kind AS "try_build_kind?: BuildKind",
-                try_build.duration AS "try_build_duration?: PgDuration",
+                try_build.duration AS "try_build_duration?: DbDuration",
                 try_build.pr_number AS "try_build_pr_number?: PullRequestNumber",
                 auto_build.id AS "auto_build_id?",
                 auto_build.repository AS "auto_build_repository?: GithubRepoName",
@@ -970,7 +1093,7 @@ pub(crate) async fn set_stale_mergeability_status_by_base_branch(
                 auto_build.created_at AS "auto_build_created_at?: DateTime<Utc>",
                 auto_build.check_run_id AS "auto_build_check_run_id?",
                 auto_build.kind AS "auto_build_kind?: BuildKind",
-                auto_build.duration AS "auto_build_duration?: PgDuration",
+                auto_build.duration AS "auto_build_duration?: DbDuration",
                 auto_build.pr_number AS "auto_build_pr_number?: PullRequestNumber",
                 unrolled_build.id AS "unrolled_build_id?",
                 unrolled_build.repository AS "unrolled_build_repository?: GithubRepoName",
@@ -981,7 +1104,7 @@ pub(crate) async fn set_stale_mergeability_status_by_base_branch(
                 unrolled_build.created_at AS "unrolled_build_created_at?: DateTime<Utc>",
                 unrolled_build.check_run_id AS "unrolled_build_check_run_id?",
                 unrolled_build.kind AS "unrolled_build_kind?: BuildKind",
-                unrolled_build.duration AS "unrolled_build_duration?: PgDuration",
+                unrolled_build.duration AS "unrolled_build_duration?: DbDuration",
                 unrolled_build.pr_number AS "unrolled_build_pr_number?: PullRequestNumber"
             FROM pr
             LEFT JOIN build AS try_build ON pr.try_build_id = try_build.id
@@ -999,8 +1122,58 @@ pub(crate) async fn set_stale_mergeability_status_by_base_branch(
     .await
 }
 
+
+#[cfg(feature = "sqlite")]
+pub(crate) async fn set_stale_mergeability_status_by_base_branch(
+    pool: &DbPool,
+    repo: &GithubRepoName,
+    base_branch: &str,
+) -> anyhow::Result<Vec<PullRequestModel>> {
+    measure_db_query("set_stale_mergeability_status_by_base_branch", || async {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let rows = sqlx::query!(
+            r#"
+            SELECT id
+            FROM pull_request
+            WHERE repository = $1
+                AND base_branch = $2
+                AND status IN ('open', 'draft')
+            ORDER BY id
+            "#,
+            repo as &GithubRepoName,
+            base_branch,
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+
+        sqlx::query!(
+            r#"
+            UPDATE pull_request
+            SET mergeable_state_is_stale = 1
+            WHERE repository = $1
+                AND base_branch = $2
+                AND status IN ('open', 'draft')
+            "#,
+            repo as &GithubRepoName,
+            base_branch,
+        )
+        .execute(&mut *tx)
+        .await?;
+
+        let mut result = Vec::with_capacity(rows.len());
+        for row in rows {
+            if let Some(pr) = get_pull_request_by_id(&mut *tx, i32::try_from(row.id)?).await? {
+                result.push(pr);
+            }
+        }
+        tx.commit().await?;
+        Ok(result)
+    })
+    .await
+}
+
 pub(crate) async fn confirm_tentative_approval(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     pr_id: i32,
 ) -> anyhow::Result<()> {
     measure_db_query("confirm_tentative_approval", || async {
@@ -1020,7 +1193,7 @@ WHERE id = $1
 }
 
 pub(crate) async fn unapprove_pull_request(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     pr_id: i32,
 ) -> anyhow::Result<()> {
     measure_db_query("unapprove_pull_request", || async {
@@ -1043,7 +1216,7 @@ pub(crate) async fn unapprove_pull_request(
 }
 
 pub(crate) async fn unapprove_pull_request_if_sha_changed(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     pr_id: i32,
     sha: &CommitSha,
 ) -> anyhow::Result<bool> {
@@ -1070,7 +1243,7 @@ pub(crate) async fn unapprove_pull_request_if_sha_changed(
 }
 
 pub(crate) async fn delegate_pull_request(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     pr_id: i32,
     delegatee_id: i64,
     delegated_permission: DelegatedPermission,
@@ -1095,7 +1268,7 @@ WHERE id = $3"#,
 }
 
 pub(crate) async fn undelegate_pull_request(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     pr_id: i32,
 ) -> anyhow::Result<()> {
     measure_db_query("undelegate_pull_request", || async {
@@ -1116,7 +1289,7 @@ WHERE id = $1"#,
 }
 
 pub(crate) async fn find_pr_by_build(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     build_id: i32,
 ) -> anyhow::Result<Option<PullRequestModel>> {
     measure_db_query("find_pr_by_build", || async {
@@ -1153,7 +1326,7 @@ SELECT
     try_build.created_at AS "try_build_created_at?: DateTime<Utc>",
     try_build.check_run_id AS "try_build_check_run_id?",
     try_build.kind AS "try_build_kind?: BuildKind",
-    try_build.duration AS "try_build_duration?: PgDuration",
+    try_build.duration AS "try_build_duration?: DbDuration",
     try_build.pr_number AS "try_build_pr_number?: PullRequestNumber",
     auto_build.id AS "auto_build_id?",
     auto_build.repository AS "auto_build_repository?: GithubRepoName",
@@ -1164,7 +1337,7 @@ SELECT
     auto_build.created_at AS "auto_build_created_at?: DateTime<Utc>",
     auto_build.check_run_id AS "auto_build_check_run_id?",
     auto_build.kind AS "auto_build_kind?: BuildKind",
-    auto_build.duration AS "auto_build_duration?: PgDuration",
+    auto_build.duration AS "auto_build_duration?: DbDuration",
     auto_build.pr_number AS "auto_build_pr_number?: PullRequestNumber",
     unrolled_build.id AS "unrolled_build_id?",
     unrolled_build.repository AS "unrolled_build_repository?: GithubRepoName",
@@ -1175,7 +1348,7 @@ SELECT
     unrolled_build.created_at AS "unrolled_build_created_at?: DateTime<Utc>",
     unrolled_build.check_run_id AS "unrolled_build_check_run_id?",
     unrolled_build.kind AS "unrolled_build_kind?: BuildKind",
-    unrolled_build.duration AS "unrolled_build_duration?: PgDuration",
+    unrolled_build.duration AS "unrolled_build_duration?: DbDuration",
     unrolled_build.pr_number AS "unrolled_build_pr_number?: PullRequestNumber"
 FROM pull_request as pr
 LEFT JOIN build AS try_build ON pr.try_build_id = try_build.id
@@ -1194,7 +1367,7 @@ WHERE try_build.id = $1 OR auto_build.id = $1
 }
 
 pub(crate) async fn update_pr_try_build_id(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     pr_id: i32,
     try_build_id: i32,
 ) -> anyhow::Result<()> {
@@ -1212,7 +1385,7 @@ pub(crate) async fn update_pr_try_build_id(
 }
 
 pub(crate) async fn update_pr_auto_build_id(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     pr_id: i32,
     auto_build_id: i32,
 ) -> anyhow::Result<()> {
@@ -1230,7 +1403,7 @@ pub(crate) async fn update_pr_auto_build_id(
 }
 
 pub(crate) async fn update_pr_unrolled_build_id(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     pr_id: i32,
     unrolled_build_id: i32,
 ) -> anyhow::Result<()> {
@@ -1248,7 +1421,7 @@ pub(crate) async fn update_pr_unrolled_build_id(
 }
 
 pub(crate) async fn create_build(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     pr: &PullRequestModel,
     branch: &str,
     kind: BuildKind,
@@ -1278,7 +1451,7 @@ RETURNING id
 }
 
 pub(crate) async fn find_build(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
     branch: &str,
     commit_sha: &CommitSha,
@@ -1298,7 +1471,7 @@ SELECT
     parent,
     created_at as "created_at: DateTime<Utc>",
     check_run_id,
-    duration as "duration: PgDuration"
+    duration as "duration: DbDuration"
 FROM build
 WHERE repository = $1
     AND branch = $2
@@ -1316,7 +1489,7 @@ WHERE repository = $1
 }
 
 pub(crate) async fn get_pending_builds(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
 ) -> anyhow::Result<Vec<BuildModel>> {
     measure_db_query("get_running_builds", || async {
@@ -1334,7 +1507,7 @@ SELECT
     parent,
     created_at as "created_at: DateTime<Utc>",
     check_run_id,
-    duration as "duration: PgDuration"
+    duration as "duration: DbDuration"
 FROM build
 WHERE repository = $1
     AND status = $2
@@ -1350,7 +1523,7 @@ WHERE repository = $1
 }
 
 pub(crate) async fn update_build(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     build_id: PrimaryKey,
     params: UpdateBuildParams,
 ) -> anyhow::Result<()> {
@@ -1359,7 +1532,7 @@ pub(crate) async fn update_build(
         duration,
         check_run_id,
     } = params;
-    let duration = duration.map(PgDuration);
+    let duration = duration.map(DbDuration);
     measure_db_query("update_build", || async {
         sqlx::query!(
             r#"
@@ -1383,7 +1556,7 @@ WHERE id = $4
 }
 
 pub(crate) async fn create_workflow(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     build_id: i32,
     name: &str,
     url: &str,
@@ -1412,7 +1585,7 @@ VALUES ($1, $2, $3, $4, $5, $6)
 }
 
 pub(crate) async fn update_workflow_status(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     run_id: u64,
     status: WorkflowStatus,
 ) -> anyhow::Result<()> {
@@ -1430,7 +1603,7 @@ pub(crate) async fn update_workflow_status(
 }
 
 pub(crate) async fn set_pr_queue_properties(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     pr_id: i32,
     approval_info: Option<ApprovalInfo>,
     approval_mode: Option<ApprovalMode>,
@@ -1469,7 +1642,7 @@ WHERE id = $7"#,
 }
 
 pub(crate) async fn set_pr_assignees(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
     pr_number: PullRequestNumber,
     assignees: &[String],
@@ -1489,7 +1662,7 @@ pub(crate) async fn set_pr_assignees(
 }
 
 pub(crate) async fn get_workflows_for_build(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     build_id: i32,
 ) -> anyhow::Result<Vec<WorkflowModel>> {
     measure_db_query("get_workflows_for_build", || async {
@@ -1513,7 +1686,7 @@ SELECT
     build.created_at AS "build_created_at?: DateTime<Utc>",
     build.check_run_id AS "build_check_run_id?",
     build.kind AS "build_kind?: BuildKind",
-    build.duration AS "build_duration?: PgDuration",
+    build.duration AS "build_duration?: DbDuration",
     build.pr_number AS "build_pr_number?: PullRequestNumber"
 FROM workflow
     LEFT JOIN build ON workflow.build_id = build.id
@@ -1529,7 +1702,7 @@ WHERE build.id = $1
 }
 
 pub(crate) async fn get_workflow_urls_for_build(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     build_id: i32,
 ) -> anyhow::Result<Vec<String>> {
     measure_db_query("get_workflow_urls_for_build", || async {
@@ -1551,7 +1724,7 @@ WHERE build_id = $1
 
 #[cfg(test)]
 pub(crate) async fn get_all_workflows(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
 ) -> anyhow::Result<Vec<WorkflowModel>> {
     measure_db_query("get_all_workflows", || async {
         let workflows = sqlx::query_as!(
@@ -1574,7 +1747,7 @@ SELECT
     build.created_at AS "build_created_at?: DateTime<Utc>",
     build.check_run_id AS "build_check_run_id?",
     build.kind AS "build_kind?: BuildKind",
-    build.duration AS "build_duration?: PgDuration",
+    build.duration AS "build_duration?: DbDuration",
     build.pr_number AS "build_pr_number?: PullRequestNumber"
 FROM workflow
     LEFT JOIN build ON workflow.build_id = build.id
@@ -1589,7 +1762,7 @@ FROM workflow
 
 /// Retrieves a repository from the database or creates it if it does not exist.
 pub(crate) async fn get_repository(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
 ) -> anyhow::Result<Option<RepoModel>> {
     measure_db_query("get_repository", || async {
@@ -1617,7 +1790,7 @@ pub(crate) async fn get_repository(
 }
 
 pub(crate) async fn insert_repo_if_not_exists(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
     tree_state: TreeState,
 ) -> anyhow::Result<()> {
@@ -1651,7 +1824,7 @@ pub(crate) async fn insert_repo_if_not_exists(
 
 /// Returns the first match found for a repository by name without owner (via `/{repo_name}`).
 pub(crate) async fn get_repository_by_name(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo_name: &str,
 ) -> anyhow::Result<Option<RepoModel>> {
     measure_db_query("get_repository_by_name", || async {
@@ -1682,7 +1855,7 @@ pub(crate) async fn get_repository_by_name(
 
 /// Updates the tree state of a repository.
 pub(crate) async fn upsert_repository(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
     tree_state: TreeState,
 ) -> anyhow::Result<()> {
@@ -1719,7 +1892,7 @@ pub(crate) async fn upsert_repository(
 }
 
 pub(crate) async fn get_tagged_bot_comments(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
     pr_number: PullRequestNumber,
     tag: CommentTag,
@@ -1753,7 +1926,7 @@ pub(crate) async fn get_tagged_bot_comments(
 }
 
 pub(crate) async fn record_tagged_bot_comment(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
     pr_number: PullRequestNumber,
     tag: CommentTag,
@@ -1778,7 +1951,7 @@ pub(crate) async fn record_tagged_bot_comment(
 }
 
 pub(crate) async fn delete_tagged_bot_comment(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     id: i32,
 ) -> anyhow::Result<()> {
     measure_db_query("delete_tagged_bot_comment", || async {
@@ -1791,7 +1964,7 @@ pub(crate) async fn delete_tagged_bot_comment(
 }
 
 pub(crate) async fn clear_auto_build(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     pr_id: i32,
 ) -> anyhow::Result<()> {
     measure_db_query("clear_pr_builds", || async {
@@ -1807,7 +1980,7 @@ pub(crate) async fn clear_auto_build(
 }
 
 pub(crate) async fn register_rollup_pr_member(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     rollup: &PullRequestModel,
     params: &RegisterRollupMemberParams,
     position: usize,
@@ -1832,7 +2005,7 @@ pub(crate) async fn register_rollup_pr_member(
 }
 
 pub(crate) async fn get_nonclosed_rollups(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
 ) -> anyhow::Result<HashMap<PullRequestNumber, HashSet<PullRequestNumber>>> {
     measure_db_query("get_nonclosed_rollups", || async {
@@ -1864,7 +2037,7 @@ pub(crate) async fn get_nonclosed_rollups(
 }
 
 pub(crate) async fn is_rollup(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     id: PrimaryKey,
 ) -> anyhow::Result<bool> {
     measure_db_query("is_rollup", || async {
@@ -1885,7 +2058,7 @@ pub(crate) async fn is_rollup(
 }
 
 pub(crate) async fn get_rollup_members(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     rollup_pr_id: PrimaryKey,
 ) -> anyhow::Result<Vec<RollupMember>> {
     measure_db_query("get_rollup_members", || async {
@@ -1924,7 +2097,7 @@ pub(crate) async fn get_rollup_members(
 }
 
 pub(crate) async fn get_rollup_members_for_unrolling(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
 ) -> anyhow::Result<Vec<RollupMemberForUnrolling>> {
     measure_db_query("get_rollup_members_for_unrolling", || async {
@@ -1961,7 +2134,7 @@ pub(crate) async fn get_rollup_members_for_unrolling(
             try_build.created_at AS "try_build_created_at?: DateTime<Utc>",
             try_build.check_run_id AS "try_build_check_run_id?",
             try_build.kind AS "try_build_kind?: BuildKind",
-            try_build.duration AS "try_build_duration?: PgDuration",
+            try_build.duration AS "try_build_duration?: DbDuration",
             try_build.pr_number AS "try_build_pr_number?: PullRequestNumber",
             auto_build.id AS "auto_build_id?",
             auto_build.repository AS "auto_build_repository?: GithubRepoName",
@@ -1972,7 +2145,7 @@ pub(crate) async fn get_rollup_members_for_unrolling(
             auto_build.created_at AS "auto_build_created_at?: DateTime<Utc>",
             auto_build.check_run_id AS "auto_build_check_run_id?",
             auto_build.kind AS "auto_build_kind?: BuildKind",
-            auto_build.duration AS "auto_build_duration?: PgDuration",
+            auto_build.duration AS "auto_build_duration?: DbDuration",
             auto_build.pr_number AS "auto_build_pr_number?: PullRequestNumber",
             unrolled_build.id AS "unrolled_build_id?",
             unrolled_build.repository AS "unrolled_build_repository?: GithubRepoName",
@@ -1983,7 +2156,7 @@ pub(crate) async fn get_rollup_members_for_unrolling(
             unrolled_build.created_at AS "unrolled_build_created_at?: DateTime<Utc>",
             unrolled_build.check_run_id AS "unrolled_build_check_run_id?",
             unrolled_build.kind AS "unrolled_build_kind?: BuildKind",
-            unrolled_build.duration AS "unrolled_build_duration?: PgDuration",
+            unrolled_build.duration AS "unrolled_build_duration?: DbDuration",
             unrolled_build.pr_number AS "unrolled_build_pr_number?: PullRequestNumber",
             rm.rollup AS rollup_id,
             rm.member,
@@ -2012,7 +2185,7 @@ pub(crate) async fn get_rollup_members_for_unrolling(
 }
 
 pub(crate) async fn set_rollup_member_unrolled_state(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     rollup_id: PrimaryKey,
     member_id: PrimaryKey,
     state: UnrollState,
@@ -2036,7 +2209,7 @@ pub(crate) async fn set_rollup_member_unrolled_state(
 }
 
 pub(crate) async fn set_rollup_members_unrolled_state(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     rollup_id: PrimaryKey,
     state: UnrollState,
 ) -> anyhow::Result<()> {
@@ -2058,7 +2231,7 @@ pub(crate) async fn set_rollup_members_unrolled_state(
 }
 
 pub(crate) async fn find_rollups_for_member_pr(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     rollup_id: PrimaryKey,
 ) -> anyhow::Result<Vec<PullRequestModel>> {
     measure_db_query("find_rollups_for_member_pr", || async {
@@ -2095,7 +2268,7 @@ pub(crate) async fn find_rollups_for_member_pr(
         try_build.created_at AS "try_build_created_at?: DateTime<Utc>",
         try_build.check_run_id AS "try_build_check_run_id?",
         try_build.kind AS "try_build_kind?: BuildKind",
-        try_build.duration AS "try_build_duration?: PgDuration",
+        try_build.duration AS "try_build_duration?: DbDuration",
         try_build.pr_number AS "try_build_pr_number?: PullRequestNumber",
         auto_build.id AS "auto_build_id?",
         auto_build.repository AS "auto_build_repository?: GithubRepoName",
@@ -2106,7 +2279,7 @@ pub(crate) async fn find_rollups_for_member_pr(
         auto_build.created_at AS "auto_build_created_at?: DateTime<Utc>",
         auto_build.check_run_id AS "auto_build_check_run_id?",
         auto_build.kind AS "auto_build_kind?: BuildKind",
-        auto_build.duration AS "auto_build_duration?: PgDuration",
+        auto_build.duration AS "auto_build_duration?: DbDuration",
         auto_build.pr_number AS "auto_build_pr_number?: PullRequestNumber",
         unrolled_build.id AS "unrolled_build_id?",
         unrolled_build.repository AS "unrolled_build_repository?: GithubRepoName",
@@ -2117,7 +2290,7 @@ pub(crate) async fn find_rollups_for_member_pr(
         unrolled_build.created_at AS "unrolled_build_created_at?: DateTime<Utc>",
         unrolled_build.check_run_id AS "unrolled_build_check_run_id?",
         unrolled_build.kind AS "unrolled_build_kind?: BuildKind",
-        unrolled_build.duration AS "unrolled_build_duration?: PgDuration",
+        unrolled_build.duration AS "unrolled_build_duration?: DbDuration",
         unrolled_build.pr_number AS "unrolled_build_pr_number?: PullRequestNumber"
     FROM pull_request as pr
     LEFT JOIN build AS try_build ON pr.try_build_id = try_build.id
@@ -2139,7 +2312,7 @@ pub(crate) async fn find_rollups_for_member_pr(
 }
 
 pub(crate) async fn get_last_n_successful_auto_builds(
-    executor: impl PgExecutor<'_>,
+    executor: impl Executor<'_, Database = Db>,
     repo: &GithubRepoName,
     n: u32,
 ) -> anyhow::Result<Vec<BuildModel>> {
@@ -2158,7 +2331,7 @@ pub(crate) async fn get_last_n_successful_auto_builds(
             parent,
             created_at as "created_at: DateTime<Utc>",
             check_run_id,
-            duration as "duration: PgDuration"
+            duration as "duration: DbDuration"
         FROM build
         WHERE repository = $1 AND
             kind = 'auto' AND
@@ -2184,10 +2357,10 @@ mod tests {
     };
     use crate::database::{MergeableState, UpsertPullRequestParams};
     use crate::github::{GithubRepoName, PullRequestNumber};
-    use sqlx::PgPool;
+    use crate::database::DbPool;
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn upsert_pr_do_not_clear_mergeable_stale_flag(pool: PgPool) {
+    async fn upsert_pr_do_not_clear_mergeable_stale_flag(pool: DbPool) {
         let make_pr = |mergeable_state| UpsertPullRequestParams {
             pr_number: PullRequestNumber(1),
             title: "".to_string(),

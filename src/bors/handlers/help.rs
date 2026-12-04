@@ -1,4 +1,4 @@
-use crate::PgDbClient;
+use crate::DbClient;
 use crate::bors::RepositoryState;
 use crate::bors::{Comment, format_help};
 use crate::github::PullRequestNumber;
@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 pub(super) async fn command_help(
     repo: Arc<RepositoryState>,
-    db: &PgDbClient,
+    db: &DbClient,
     pr_number: PullRequestNumber,
 ) -> anyhow::Result<()> {
     let help = format_help();
@@ -22,7 +22,7 @@ mod tests {
     use crate::tests::{BorsTester, run_test};
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn help_command(pool: sqlx::PgPool) {
+    async fn help_command(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors help").await?;
             insta::assert_snapshot!(ctx.get_next_comment_text(()).await?, @"
