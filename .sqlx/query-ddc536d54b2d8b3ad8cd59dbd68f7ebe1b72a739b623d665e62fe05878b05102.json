@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\nSELECT\n    workflow.id,\n    workflow.name,\n    workflow.url,\n    workflow.run_id,\n    workflow.type as \"workflow_type: WorkflowType\",\n    workflow.status as \"status: WorkflowStatus\",\n    workflow.created_at as \"created_at: DateTime<Utc>\",\n    build.id AS build_id,\n    build.repository AS \"build_repository?: GithubRepoName\",\n    build.branch AS build_branch,\n    build.commit_sha AS build_commit_sha,\n    build.status AS \"build_status?: BuildStatus\",\n    build.parent AS build_parent,\n    build.created_at AS \"build_created_at?: DateTime<Utc>\",\n    build.check_run_id AS build_check_run_id,\n    build.kind AS \"build_kind?: BuildKind\",\n    build.duration AS \"build_duration: PgDuration\",\n    build.pr_number AS \"build_pr_number: PullRequestNumber\"\nFROM workflow\n    LEFT JOIN build ON workflow.build_id = build.id\n",
+  "query": "\nSELECT\n    workflow.id,\n    workflow.name,\n    workflow.url,\n    workflow.run_id,\n    workflow.type as \"workflow_type: WorkflowType\",\n    workflow.status as \"status: WorkflowStatus\",\n    workflow.created_at as \"created_at: DateTime<Utc>\",\n    build.id AS \"build_id?\",\n    build.repository AS \"build_repository?: GithubRepoName\",\n    build.branch AS \"build_branch?\",\n    build.commit_sha AS \"build_commit_sha?\",\n    build.status AS \"build_status?: BuildStatus\",\n    build.parent AS \"build_parent?\",\n    build.created_at AS \"build_created_at?: DateTime<Utc>\",\n    build.check_run_id AS \"build_check_run_id?\",\n    build.kind AS \"build_kind?: BuildKind\",\n    build.duration AS \"build_duration?: PgDuration\",\n    build.pr_number AS \"build_pr_number?: PullRequestNumber\"\nFROM workflow\n    LEFT JOIN build ON workflow.build_id = build.id\nWHERE build.id = $1\n",
   "describe": {
     "columns": [
       {
@@ -40,7 +40,7 @@
       },
       {
         "ordinal": 7,
-        "name": "build_id",
+        "name": "build_id?",
         "type_info": "Int4"
       },
       {
@@ -50,12 +50,12 @@
       },
       {
         "ordinal": 9,
-        "name": "build_branch",
+        "name": "build_branch?",
         "type_info": "Text"
       },
       {
         "ordinal": 10,
-        "name": "build_commit_sha",
+        "name": "build_commit_sha?",
         "type_info": "Text"
       },
       {
@@ -65,7 +65,7 @@
       },
       {
         "ordinal": 12,
-        "name": "build_parent",
+        "name": "build_parent?",
         "type_info": "Text"
       },
       {
@@ -75,7 +75,7 @@
       },
       {
         "ordinal": 14,
-        "name": "build_check_run_id",
+        "name": "build_check_run_id?",
         "type_info": "Int8"
       },
       {
@@ -85,17 +85,19 @@
       },
       {
         "ordinal": 16,
-        "name": "build_duration: PgDuration",
+        "name": "build_duration?: PgDuration",
         "type_info": "Interval"
       },
       {
         "ordinal": 17,
-        "name": "build_pr_number: PullRequestNumber",
+        "name": "build_pr_number?: PullRequestNumber",
         "type_info": "Int8"
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Int4"
+      ]
     },
     "nullable": [
       false,
@@ -105,18 +107,18 @@
       false,
       false,
       false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
       true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
+      false,
       true,
       true
     ]
   },
-  "hash": "38e26bcba354d2140932540df6845da33a3c913ee4dd5785cc404091028aeaa0"
+  "hash": "ddc536d54b2d8b3ad8cd59dbd68f7ebe1b72a739b623d665e62fe05878b05102"
 }

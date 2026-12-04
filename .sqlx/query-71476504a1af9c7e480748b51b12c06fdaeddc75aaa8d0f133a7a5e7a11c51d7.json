@@ -1,0 +1,334 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT\n    pr.id,\n    pr.repository as \"repository: GithubRepoName\",\n    pr.number as \"number: PullRequestNumber\",\n    pr.title,\n    pr.author,\n    pr.assignees as \"assignees: Assignees\",\n    pr.approved_by,\n    pr.approved_sha,\n    pr.approval_tentative,\n    pr.status as \"status: PullRequestStatus\",\n    pr.delegatee_id,\n    pr.delegated_permission as \"delegated_permission: DelegatedPermission\",\n    pr.priority,\n    pr.note,\n    pr.head_branch,\n    pr.base_branch,\n    pr.mergeable_state as \"mergeable_state: MergeableState\",\n    pr.mergeable_state_is_stale,\n    pr.rollup as \"rollup: RollupMode\",\n    pr.created_at as \"created_at: DateTime<Utc>\",\n    try_build.id AS \"try_build_id?\",\n    try_build.repository AS \"try_build_repository?: GithubRepoName\",\n    try_build.branch AS \"try_build_branch?\",\n    try_build.commit_sha AS \"try_build_commit_sha?\",\n    try_build.status AS \"try_build_status?: BuildStatus\",\n    try_build.parent AS \"try_build_parent?\",\n    try_build.created_at AS \"try_build_created_at?: DateTime<Utc>\",\n    try_build.check_run_id AS \"try_build_check_run_id?\",\n    try_build.kind AS \"try_build_kind?: BuildKind\",\n    try_build.duration AS \"try_build_duration?: PgDuration\",\n    try_build.pr_number AS \"try_build_pr_number?: PullRequestNumber\",\n    auto_build.id AS \"auto_build_id?\",\n    auto_build.repository AS \"auto_build_repository?: GithubRepoName\",\n    auto_build.branch AS \"auto_build_branch?\",\n    auto_build.commit_sha AS \"auto_build_commit_sha?\",\n    auto_build.status AS \"auto_build_status?: BuildStatus\",\n    auto_build.parent AS \"auto_build_parent?\",\n    auto_build.created_at AS \"auto_build_created_at?: DateTime<Utc>\",\n    auto_build.check_run_id AS \"auto_build_check_run_id?\",\n    auto_build.kind AS \"auto_build_kind?: BuildKind\",\n    auto_build.duration AS \"auto_build_duration?: PgDuration\",\n    auto_build.pr_number AS \"auto_build_pr_number?: PullRequestNumber\",\n    unrolled_build.id AS \"unrolled_build_id?\",\n    unrolled_build.repository AS \"unrolled_build_repository?: GithubRepoName\",\n    unrolled_build.branch AS \"unrolled_build_branch?\",\n    unrolled_build.commit_sha AS \"unrolled_build_commit_sha?\",\n    unrolled_build.status AS \"unrolled_build_status?: BuildStatus\",\n    unrolled_build.parent AS \"unrolled_build_parent?\",\n    unrolled_build.created_at AS \"unrolled_build_created_at?: DateTime<Utc>\",\n    unrolled_build.check_run_id AS \"unrolled_build_check_run_id?\",\n    unrolled_build.kind AS \"unrolled_build_kind?: BuildKind\",\n    unrolled_build.duration AS \"unrolled_build_duration?: PgDuration\",\n    unrolled_build.pr_number AS \"unrolled_build_pr_number?: PullRequestNumber\"\nFROM pull_request as pr\nLEFT JOIN build AS try_build ON pr.try_build_id = try_build.id\nLEFT JOIN build AS auto_build ON pr.auto_build_id = auto_build.id\nLEFT JOIN build AS unrolled_build ON pr.unrolled_build_id = unrolled_build.id\nWHERE try_build.id = $1 OR auto_build.id = $1\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "repository: GithubRepoName",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "number: PullRequestNumber",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "author",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "assignees: Assignees",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "approved_by",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "approved_sha",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "approval_tentative",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 9,
+        "name": "status: PullRequestStatus",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "delegatee_id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 11,
+        "name": "delegated_permission: DelegatedPermission",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "priority",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 13,
+        "name": "note",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "head_branch",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 15,
+        "name": "base_branch",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 16,
+        "name": "mergeable_state: MergeableState",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 17,
+        "name": "mergeable_state_is_stale",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 18,
+        "name": "rollup: RollupMode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 19,
+        "name": "created_at: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 20,
+        "name": "try_build_id?",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 21,
+        "name": "try_build_repository?: GithubRepoName",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 22,
+        "name": "try_build_branch?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 23,
+        "name": "try_build_commit_sha?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 24,
+        "name": "try_build_status?: BuildStatus",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 25,
+        "name": "try_build_parent?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 26,
+        "name": "try_build_created_at?: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 27,
+        "name": "try_build_check_run_id?",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 28,
+        "name": "try_build_kind?: BuildKind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 29,
+        "name": "try_build_duration?: PgDuration",
+        "type_info": "Interval"
+      },
+      {
+        "ordinal": 30,
+        "name": "try_build_pr_number?: PullRequestNumber",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 31,
+        "name": "auto_build_id?",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 32,
+        "name": "auto_build_repository?: GithubRepoName",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 33,
+        "name": "auto_build_branch?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 34,
+        "name": "auto_build_commit_sha?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 35,
+        "name": "auto_build_status?: BuildStatus",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 36,
+        "name": "auto_build_parent?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 37,
+        "name": "auto_build_created_at?: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 38,
+        "name": "auto_build_check_run_id?",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 39,
+        "name": "auto_build_kind?: BuildKind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 40,
+        "name": "auto_build_duration?: PgDuration",
+        "type_info": "Interval"
+      },
+      {
+        "ordinal": 41,
+        "name": "auto_build_pr_number?: PullRequestNumber",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 42,
+        "name": "unrolled_build_id?",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 43,
+        "name": "unrolled_build_repository?: GithubRepoName",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 44,
+        "name": "unrolled_build_branch?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 45,
+        "name": "unrolled_build_commit_sha?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 46,
+        "name": "unrolled_build_status?: BuildStatus",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 47,
+        "name": "unrolled_build_parent?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 48,
+        "name": "unrolled_build_created_at?: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 49,
+        "name": "unrolled_build_check_run_id?",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 50,
+        "name": "unrolled_build_kind?: BuildKind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 51,
+        "name": "unrolled_build_duration?: PgDuration",
+        "type_info": "Interval"
+      },
+      {
+        "ordinal": 52,
+        "name": "unrolled_build_pr_number?: PullRequestNumber",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "71476504a1af9c7e480748b51b12c06fdaeddc75aaa8d0f133a7a5e7a11c51d7"
+}
