@@ -1,6 +1,10 @@
 name: Generate SQLx cache
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/sqlx-prepare.yml"
+      - "src/database/**"
   workflow_dispatch:
 
 permissions:
