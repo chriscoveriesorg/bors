@@ -138,11 +138,13 @@ impl PullRequestRow {
                 self.approved_by,
                 self.approved_sha,
                 self.approval_tentative,
-            )?,
+            )
+            .map_err(anyhow::Error::msg)?,
             delegation: DelegationStatus::from_parts(
                 self.delegatee_id,
                 self.delegated_permission,
-            )?,
+            )
+            .map_err(anyhow::Error::msg)?,
             priority: self.priority,
             rollup: self.rollup,
             note: self.note,
@@ -258,7 +260,8 @@ impl RepositoryRow {
                 self.tree_state,
                 self.treeclosed_src,
                 self.treeclosed_reason,
-            )?,
+            )
+            .map_err(anyhow::Error::msg)?,
             created_at: self.created_at,
         })
     }

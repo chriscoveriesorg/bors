@@ -239,7 +239,7 @@ impl ApprovalStatus {
         approver: Option<String>,
         sha: Option<String>,
         tentative: bool,
-    ) -> Result<Self, BoxDynError> {
+    ) -> Result<Self, String> {
         match (approver, sha, tentative) {
             (Some(approver), Some(sha), true) => {
                 Ok(ApprovalStatus::TentativelyApproved(ApprovalInfo {
@@ -254,8 +254,7 @@ impl ApprovalStatus {
             (None, None, false) => Ok(ApprovalStatus::NotApproved),
             (approver, sha, tentative) => Err(format!(
                 "Inconsistent approval state: approver={approver:?}, sha={sha:?}, tentative={tentative}"
-            )
-            .into()),
+            )),
         }
     }
 }
@@ -661,7 +660,7 @@ impl DelegationStatus {
     pub fn from_parts(
         delegatee: Option<i64>,
         permission: Option<DelegatedPermission>,
-    ) -> Result<Self, BoxDynError> {
+    ) -> Result<Self, String> {
         match (delegatee, permission) {
             (Some(delegatee), Some(permission)) => Ok(DelegationStatus::Delegated(Delegation {
                 delegatee: delegatee as u64,
@@ -670,8 +669,7 @@ impl DelegationStatus {
             (None, None) => Ok(DelegationStatus::NotDelegated),
             (delegatee, permission) => Err(format!(
                 "Inconsistent delegation status: delegatee={delegatee:?}, permission={permission:?}"
-            )
-            .into()),
+            )),
         }
     }
 }
@@ -799,7 +797,7 @@ impl TreeState {
         priority: Option<i32>,
         source: Option<String>,
         reason: Option<String>,
-    ) -> Result<Self, BoxDynError> {
+    ) -> Result<Self, String> {
         match (priority, source, reason) {
             (Some(priority), Some(source), reason) => Ok(TreeState::Closed {
                 priority: priority as u32,
@@ -808,7 +806,7 @@ impl TreeState {
             }),
             (None, None, _) => Ok(TreeState::Open),
             _ => Err(
-                "Cannot deserialize TreeState, priority is non-NULL, but source is NULL".into(),
+                "Cannot deserialize TreeState, priority is non-NULL, but source is NULL".to_string(),
             ),
         }
     }
