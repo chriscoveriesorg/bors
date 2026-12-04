@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id,\n            name as \"name: GithubRepoName\",\n            tree_state,\n            treeclosed_src,\n            treeclosed_reason,\n            created_at\n        FROM repository\n        WHERE name LIKE $1\n        LIMIT 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "name: GithubRepoName",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "tree_state",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "treeclosed_src",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "treeclosed_reason",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "f719c6757452b999b454cce744b5e326a0ea347b8d3eab4aad1ae6fd815b6052"
+}
