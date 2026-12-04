@@ -159,7 +159,7 @@
 //! possibility of an approved PR that is unmergeable.
 
 use super::{BorsContext, PullRequestStatus, RepositoryState};
-use crate::PgDbClient;
+use crate::DbClient;
 use crate::bors::comment::merge_conflict_comment;
 use crate::bors::handlers::unapprove_pr;
 use crate::bors::labels::handle_label_trigger;
@@ -814,7 +814,7 @@ pub async fn check_mergeability(
 #[tracing::instrument(skip_all)]
 pub async fn update_pr_with_known_mergeability(
     repo: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     gh_pr: &PullRequestInfo,
     db_pr: &PullRequestModel,
     conflict_source: Option<PullRequestNumber>,
@@ -874,7 +874,7 @@ pub async fn update_pr_with_known_mergeability(
 /// contains the latest GitHub PR information.
 /// Since the webhook reacts to user action, we should not enqueue the PR
 pub async fn set_pr_mergeability_based_on_user_action(
-    db: &PgDbClient,
+    db: &DbClient,
     gh_pr: &PullRequest,
     db_pr: &PullRequestModel,
     sender: &MergeabilityQueueSender,

@@ -1,4 +1,4 @@
-use crate::PgDbClient;
+use crate::DbClient;
 use crate::bors::{BuildKind, RepositoryState};
 use crate::config::{Ec2RunnersConfig, JitRunnerKind};
 use crate::database::{RunId, WorkflowStatus};
@@ -411,7 +411,7 @@ pub async fn terminate_old_ec2_instances(
 /// This can be used to resurrect jobs for which an EC2 instance wasn't started for some reason.
 pub async fn backfill_ec2_instances(
     ec2_ctx: &Ec2Context,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     repo: Arc<RepositoryState>,
 ) -> anyhow::Result<()> {
     let Some(ec2_config) = &repo.config.load().ec2_runners else {

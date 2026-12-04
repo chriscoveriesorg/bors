@@ -3,13 +3,13 @@ use crate::bors::approval::{PrCiStatus, get_pr_ci_status};
 use crate::bors::handlers::PullRequestData;
 use crate::bors::{Comment, now};
 use crate::database::{ApprovalStatus, MergeableState};
-use crate::database::{BuildStatus, PgDbClient};
+use crate::database::{BuildStatus, DbClient};
 use std::sync::Arc;
 
 pub(super) async fn command_info(
     repo: Arc<RepositoryState>,
     pr: PullRequestData<'_>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
 ) -> anyhow::Result<()> {
     use std::fmt::Write;
 
@@ -146,7 +146,7 @@ mod tests {
     use crate::tests::{BorsTester, User, WorkflowEvent, run_test};
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn info_for_unapproved_pr(pool: sqlx::PgPool) {
+    async fn info_for_unapproved_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors info").await?;
             insta::assert_snapshot!(
@@ -164,7 +164,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn info_for_approved_pr(pool: sqlx::PgPool) {
+    async fn info_for_approved_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
 
@@ -184,7 +184,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn info_for_tentatively_approved_pr(pool: sqlx::PgPool) {
+    async fn info_for_tentatively_approved_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.pr_ci_workflow(());
             ctx.approve(()).await?;
@@ -209,7 +209,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn info_for_pr_with_priority(pool: sqlx::PgPool) {
+    async fn info_for_pr_with_priority(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors p=5").await?;
             ctx.wait_for_pr((), |pr| pr.priority == Some(5)).await?;
@@ -231,7 +231,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn info_for_pr_with_try_build(pool: sqlx::PgPool) {
+    async fn info_for_pr_with_try_build(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -253,7 +253,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn info_for_pr_with_everything(pool: sqlx::PgPool) {
+    async fn info_for_pr_with_everything(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r+ p=10").await?;
             ctx.expect_comments((), 1).await;
@@ -283,7 +283,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn info_cancelled_auto_build(pool: sqlx::PgPool) {
+    async fn info_cancelled_auto_build(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::has_permission;
 use super::{PullRequestData, deny_request};
-use crate::PgDbClient;
+use crate::DbClient;
 use crate::bors::build::{CancelBuildConclusion, CancelBuildError, cancel_build};
 use crate::bors::build::{
     StartBuildCheckRun, StartBuildContext, StartBuildError, StartBuildOutcome, start_build,
@@ -43,7 +43,7 @@ const MAX_TRY_JOBS_COUNT: usize = 20;
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn command_try_build(
     repo: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     pr: PullRequestData<'_>,
     author: &GithubUser,
     parent: Option<Parent>,
@@ -181,7 +181,7 @@ pub(super) async fn command_try_build(
 /// Cancels a previously running try build and returns a list of cancelled workflow URLs.
 async fn cancel_previous_try_build(
     repo: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     build: &BuildModel,
 ) -> anyhow::Result<Vec<String>> {
     assert_eq!(build.status, BuildStatus::Pending);
@@ -219,7 +219,7 @@ fn get_base_sha(pr_model: &PullRequestModel, parent: Option<Parent>) -> Option<C
 
 pub(super) async fn command_try_cancel(
     repo: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     pr: PullRequestData<'_>,
     author: &GithubUser,
 ) -> anyhow::Result<()> {
@@ -299,7 +299,7 @@ mod tests {
     use octocrab::params::checks::{CheckRunConclusion, CheckRunStatus};
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_success(pool: sqlx::PgPool) {
+    async fn try_success(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -320,7 +320,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_failure(pool: sqlx::PgPool) {
+    async fn try_failure(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -335,7 +335,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_failure_job(pool: sqlx::PgPool) {
+    async fn try_failure_job(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -363,7 +363,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_no_permissions(pool: sqlx::PgPool) {
+    async fn try_no_permissions(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment(Comment::from("@bors try").with_author(User::unprivileged()))
                 .await?;
@@ -377,7 +377,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_only_requires_try_permission(pool: sqlx::PgPool) {
+    async fn try_only_requires_try_permission(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment(Comment::from("@bors try").with_author(User::try_user()))
                 .await?;
@@ -395,7 +395,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_merge_comment(pool: sqlx::PgPool) {
+    async fn try_merge_comment(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             insta::assert_snapshot!(
@@ -412,7 +412,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_commit_message_strip_description(pool: sqlx::PgPool) {
+    async fn try_commit_message_strip_description(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.edit_pr((), |pr| {
                 pr.description = r"This is a very good PR.
@@ -436,7 +436,7 @@ It fixes so many issues, sir."
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_commit_message_strip_description_keep_try_jobs(pool: sqlx::PgPool) {
+    async fn try_commit_message_strip_description_keep_try_jobs(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.edit_pr((), |pr| {
                 pr.description = r"This is a very good PR.
@@ -470,7 +470,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_commit_message_overwrite_try_jobs(pool: sqlx::PgPool) {
+    async fn try_commit_message_overwrite_try_jobs(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.edit_pr((), |pr| {
                 pr.description = r"This is a very good PR.
@@ -502,7 +502,7 @@ try-job: Bar
     const TOO_MANY_JOBS: &str = "Baz,Baz2,Baz3,Baz4,Baz5,Baz6,Baz7,Baz8,Baz9,Baz10,Baz11,Baz12,Baz13,Baz14,Baz15,Baz16,Baz17,Baz18,Baz19,Baz20,Baz21";
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_too_many_jobs(pool: sqlx::PgPool) {
+    async fn try_too_many_jobs(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment(format!("@bors try jobs={TOO_MANY_JOBS}").as_str()).await?;
             insta::assert_snapshot!(ctx.get_next_comment_text(()).await?, @r#"
@@ -516,7 +516,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_too_many_jobs_nolimit(pool: sqlx::PgPool) {
+    async fn try_too_many_jobs_nolimit(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment(format!("@bors try jobs={TOO_MANY_JOBS} nolimit").as_str())
                 .await?;
@@ -568,7 +568,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_merge_branch_history(pool: sqlx::PgPool) {
+    async fn try_merge_branch_history(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -589,7 +589,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_merge_commit_author(pool: sqlx::PgPool) {
+    async fn try_merge_commit_author(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -613,7 +613,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_merge_explicit_parent(pool: sqlx::PgPool) {
+    async fn try_merge_explicit_parent(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test(pool, async |ctx: &mut BorsTester| {
             ctx.modify_repo((), |repo| {
                 repo.add_branch(Branch::new(
@@ -637,7 +637,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_merge_last_parent(pool: sqlx::PgPool) {
+    async fn try_merge_last_parent(pool: sqlx::Pool<crate::database::Db>) {
         let gh = run_test(pool, async |ctx: &mut BorsTester| {
             ctx.modify_repo((), |repo| {
                 repo.add_branch(Branch::new(
@@ -671,7 +671,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_merge_last_parent_unknown(pool: sqlx::PgPool) {
+    async fn try_merge_last_parent_unknown(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx
                 .post_comment("@bors try parent=last")
@@ -683,7 +683,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_merge_conflict(pool: sqlx::PgPool) {
+    async fn try_merge_conflict(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.modify_branch(TRY_MERGE_BRANCH_NAME, |branch| branch.merge_conflict = true);
             ctx
@@ -724,7 +724,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_merge_insert_into_db(pool: sqlx::PgPool) {
+    async fn try_merge_insert_into_db(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -744,7 +744,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_cancel_previous_build_no_workflows(pool: sqlx::PgPool) {
+    async fn try_cancel_previous_build_no_workflows(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -761,7 +761,7 @@ try-job: Bar
 
     // Make sure that the second try command knows about the result of the first one.
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn multiple_commands_in_one_comment(pool: sqlx::PgPool) {
+    async fn multiple_commands_in_one_comment(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx
                 .post_comment(
@@ -787,7 +787,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_cancel_previous_build_running_workflows(pool: sqlx::PgPool) {
+    async fn try_cancel_previous_build_running_workflows(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -810,7 +810,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_again_after_checks_finish(pool: sqlx::PgPool) {
+    async fn try_again_after_checks_finish(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -841,7 +841,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_cancel_no_running_build(pool: sqlx::PgPool) {
+    async fn try_cancel_no_running_build(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try cancel").await?;
             insta::assert_snapshot!(ctx.get_next_comment_text(()).await?, @":exclamation: There is currently no try build in progress on this PR.");
@@ -851,7 +851,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_cancel_cancel_workflows(pool: sqlx::PgPool) {
+    async fn try_cancel_cancel_workflows(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -876,7 +876,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_cancel_error(pool: sqlx::PgPool) {
+    async fn try_cancel_error(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.modify_repo((), |repo| repo.workflow_cancel_error = true);
             ctx.post_comment("@bors try").await?;
@@ -894,7 +894,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_cancel_cancel_in_db(pool: sqlx::PgPool) {
+    async fn try_cancel_cancel_in_db(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.modify_repo((), |repo| repo.workflow_cancel_error = true);
             ctx.post_comment("@bors try").await?;
@@ -909,7 +909,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_cancel_ignore_finished_workflows(pool: sqlx::PgPool) {
+    async fn try_cancel_ignore_finished_workflows(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -935,7 +935,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_workflow_start_after_cancel(pool: sqlx::PgPool) {
+    async fn try_workflow_start_after_cancel(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool.clone(), async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -951,7 +951,7 @@ try-job: Bar
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_build_failed_modify_labels(pool: sqlx::PgPool) {
+    async fn try_build_failed_modify_labels(pool: sqlx::Pool<crate::database::Db>) {
         let gh = GitHub::default().append_to_default_config(
             r#"
 [labels]
@@ -980,7 +980,7 @@ try_failed = ["+foo", "+bar", "-baz"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_build_creates_check_run(pool: sqlx::PgPool) {
+    async fn try_build_creates_check_run(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -999,7 +999,7 @@ try_failed = ["+foo", "+bar", "-baz"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_build_updates_check_run_on_success(pool: sqlx::PgPool) {
+    async fn try_build_updates_check_run_on_success(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -1021,7 +1021,7 @@ try_failed = ["+foo", "+bar", "-baz"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_build_updates_check_run_on_failure(pool: sqlx::PgPool) {
+    async fn try_build_updates_check_run_on_failure(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -1043,7 +1043,7 @@ try_failed = ["+foo", "+bar", "-baz"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn try_cancel_updates_check_run_to_cancelled(pool: sqlx::PgPool) {
+    async fn try_cancel_updates_check_run_to_cancelled(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -1065,7 +1065,7 @@ try_failed = ["+foo", "+bar", "-baz"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn new_try_build_cancels_previous_and_updates_check_run(pool: sqlx::PgPool) {
+    async fn new_try_build_cancels_previous_and_updates_check_run(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             ctx.expect_comments((), 1).await;
@@ -1095,7 +1095,7 @@ try_failed = ["+foo", "+bar", "-baz"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn hide_try_build_started_comment_after_success(pool: sqlx::PgPool) {
+    async fn hide_try_build_started_comment_after_success(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             let comment = ctx.get_next_comment(()).await?;
@@ -1109,7 +1109,7 @@ try_failed = ["+foo", "+bar", "-baz"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn hide_try_build_started_comment_after_failure(pool: sqlx::PgPool) {
+    async fn hide_try_build_started_comment_after_failure(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             let comment = ctx.get_next_comment(()).await?;
@@ -1123,7 +1123,7 @@ try_failed = ["+foo", "+bar", "-baz"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn hide_try_build_started_comment_after_restart(pool: sqlx::PgPool) {
+    async fn hide_try_build_started_comment_after_restart(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             let comment = ctx.get_next_comment(()).await?;
@@ -1139,7 +1139,7 @@ try_failed = ["+foo", "+bar", "-baz"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn update_try_build_started_comment_after_workflow_starts(pool: sqlx::PgPool) {
+    async fn update_try_build_started_comment_after_workflow_starts(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors try").await?;
             let comment = ctx.get_next_comment(()).await?;

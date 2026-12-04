@@ -10,7 +10,7 @@ use crate::database::{
 };
 use crate::github::PullRequestNumber;
 use crate::{
-    BorsContext, BorsGlobalEvent, BorsProcess, CommandParser, Git, PgDbClient, RepositoryStore,
+    BorsContext, BorsGlobalEvent, BorsProcess, CommandParser, Git, DbClient, RepositoryStore,
     TreeState, WebhookSecret, create_bors_process, load_repositories,
 };
 use anyhow::Context;
@@ -21,7 +21,7 @@ use octocrab::models::workflows::Conclusion;
 use octocrab::params::checks::{CheckRunConclusion, CheckRunStatus};
 use parking_lot::Mutex;
 use serde::Serialize;
-use sqlx::PgPool;
+use crate::database::DbPool;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::future::Future;
@@ -95,11 +95,11 @@ pub fn default_cmd_prefix() -> CommandPrefix {
 
 pub struct BorsBuilder {
     github: GitHub,
-    pool: PgPool,
+    pool: DbPool,
 }
 
 impl BorsBuilder {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: DbPool) -> Self {
         Self {
             pool,
             github: Default::default(),
@@ -156,8 +156,8 @@ impl BorsBuilder {
     }
 }
 
-impl From<PgPool> for BorsBuilder {
-    fn from(pool: PgPool) -> Self {
+impl From<DbPool> for BorsBuilder {
+    fn from(pool: DbPool) -> Self {
         Self {
             pool,
             github: GitHub::default(),
@@ -165,8 +165,8 @@ impl From<PgPool> for BorsBuilder {
     }
 }
 
-impl From<(PgPool, GitHub)> for BorsBuilder {
-    fn from((pool, github): (PgPool, GitHub)) -> Self {
+impl From<(DbPool, GitHub)> for BorsBuilder {
+    fn from((pool, github): (DbPool, GitHub)) -> Self {
         Self { pool, github }
     }
 }
@@ -193,7 +193,7 @@ pub struct BorsTester {
     app: Router,
     http_mock: ExternalHttpMock,
     github: Arc<Mutex<GitHub>>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     // Sender for bors global events
     global_tx: Sender<BorsGlobalEvent>,
     senders: QueueSenders,
@@ -205,10 +205,10 @@ pub struct BorsTester {
 }
 
 impl BorsTester {
-    async fn new(pool: PgPool, github: GitHub) -> (Self, JoinHandle<()>) {
+    async fn new(pool: DbPool, github: GitHub) -> (Self, JoinHandle<()>) {
         let github = Arc::new(Mutex::new(github));
         let mock = ExternalHttpMock::start(github.clone()).await;
-        let db = Arc::new(PgDbClient::new(pool));
+        let db = Arc::new(DbClient::new(pool));
 
         let loaded_repos = load_repositories(&mock.github_client(), &mock.team_api_client())
             .await
@@ -282,7 +282,7 @@ impl BorsTester {
         )
     }
 
-    pub fn db(&self) -> Arc<PgDbClient> {
+    pub fn db(&self) -> Arc<DbClient> {
         self.db.clone()
     }
 

@@ -5,7 +5,7 @@ use crate::database::{
     RollupMemberForUnrolling, UnrollState,
 };
 use crate::github::{CommitSha, GithubRepoName, PullRequestNumber};
-use crate::{BorsContext, PgDbClient};
+use crate::{BorsContext, DbClient};
 use anyhow::Context;
 use itertools::Itertools;
 use std::collections::HashMap;
@@ -99,7 +99,7 @@ pub async fn handle_unroll_queue_event(
 
 async fn process_unrolled_members(
     repo: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     proof: &ExclusiveLockProof,
 ) -> anyhow::Result<()> {
     // Find all unrolled members that have not been processed yet
@@ -172,7 +172,7 @@ impl From<anyhow::Error> for UnrollError {
 }
 
 async fn process_rollup<'a>(
-    db: &'a PgDbClient,
+    db: &'a DbClient,
     repo: &'a RepositoryState,
     proof: &ExclusiveLockProof,
     rollup: &PullRequestModel,
@@ -299,7 +299,7 @@ async fn process_rollup<'a>(
 
 async fn create_unroll_result_comment(
     repo: &GithubRepoName,
-    db: &PgDbClient,
+    db: &DbClient,
     parent_sha: CommitSha,
     mut members: Vec<CompletedMember<'_>>,
 ) -> Comment {
@@ -385,7 +385,7 @@ struct CompletedMember<'a> {
 
 /// Starts an unrolled build for the given rollup member and return its merge sha.
 async fn start_unrolled_build(
-    db: &PgDbClient,
+    db: &DbClient,
     repo: &RepositoryState,
     proof: &ExclusiveLockProof,
     rollup: &PullRequestModel,
@@ -461,7 +461,7 @@ mod tests {
     use http::StatusCode;
 
     #[sqlx::test]
-    async fn unroll_success(pool: sqlx::PgPool) {
+    async fn unroll_success(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             let pr3 = ctx.open_pr((), |_| {}).await?;
@@ -511,7 +511,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn unroll_unrolled_build_commit_message(pool: sqlx::PgPool) {
+    async fn unroll_unrolled_build_commit_message(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             ctx.approve(pr2.id()).await?;
@@ -534,7 +534,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn unroll_merge_conflict(pool: sqlx::PgPool) {
+    async fn unroll_merge_conflict(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             let pr3 = ctx.open_pr((), |_| {}).await?;
@@ -578,7 +578,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn unroll_workflow_failure(pool: sqlx::PgPool) {
+    async fn unroll_workflow_failure(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             let pr3 = ctx.open_pr((), |_| {}).await?;
@@ -613,7 +613,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn unroll_pr_order(pool: sqlx::PgPool) {
+    async fn unroll_pr_order(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             let pr3 = ctx.open_pr((), |_| {}).await?;
@@ -657,7 +657,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn unroll_recover_transient_error(pool: sqlx::PgPool) {
+    async fn unroll_recover_transient_error(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             let pr3 = ctx.open_pr((), |_| {}).await?;
@@ -692,7 +692,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn unroll_recover_handle_all_members(pool: sqlx::PgPool) {
+    async fn unroll_recover_handle_all_members(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             let pr3 = ctx.open_pr((), |_| {}).await?;
@@ -726,7 +726,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn unroll_concurrent_bors_instances(pool: sqlx::PgPool) {
+    async fn unroll_concurrent_bors_instances(pool: sqlx::Pool<crate::database::Db>) {
         run_test((pool, rollup_state()), async |ctx: &mut BorsTester| {
             let pr2 = ctx.open_pr((), |_| {}).await?;
             let pr3 = ctx.open_pr((), |_| {}).await?;

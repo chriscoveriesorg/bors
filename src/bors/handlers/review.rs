@@ -19,7 +19,7 @@ use crate::database::{MergeableState, TreeState};
 use crate::github::{CommitSha, LabelTrigger, PullRequest, PullRequestInfo};
 use crate::github::{GithubUser, PullRequestNumber};
 use crate::permissions::PermissionType;
-use crate::{BorsContext, PgDbClient, ZulipClient};
+use crate::{BorsContext, DbClient, ZulipClient};
 use std::sync::Arc;
 use tracing::log;
 
@@ -27,7 +27,7 @@ use tracing::log;
 pub(super) async fn command_change_queue_properties(
     ctx: Arc<BorsContext>,
     repo: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     pr: PullRequestData<'_>,
     comment_author: &GithubUser,
     props: QueueProperties,
@@ -336,7 +336,7 @@ async fn check_pr_approval_validity(
 /// Pull request's author can also unapprove the pull request.
 pub(super) async fn command_unapprove(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     pr: PullRequestData<'_>,
     author: &GithubUser,
     comment_url: &str,
@@ -390,7 +390,7 @@ pub(super) async fn command_unapprove(
 /// Delegate permissions of a pull request to its author.
 pub(super) async fn command_delegate(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     pr: PullRequestData<'_>,
     author: &GithubUser,
     delegate_cmd: DelegateCommand,
@@ -461,7 +461,7 @@ pub(super) async fn command_delegate(
 /// Revoke any previously granted delegation.
 pub(super) async fn command_undelegate(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     pr: PullRequestData<'_>,
     author: &GithubUser,
 ) -> anyhow::Result<()> {
@@ -488,7 +488,7 @@ pub struct TreeCloseArguments<'a> {
 
 pub(super) async fn command_close_tree(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     pr: PullRequestData<'_>,
     author: &GithubUser,
     args: TreeCloseArguments<'_>,
@@ -552,7 +552,7 @@ pub(super) async fn command_close_tree(
 
 pub(super) async fn command_open_tree(
     repo_state: Arc<RepositoryState>,
-    db: Arc<PgDbClient>,
+    db: Arc<DbClient>,
     pr: PullRequestData<'_>,
     author: &GithubUser,
     comment_url: &str,
@@ -606,7 +606,7 @@ fn sufficient_delegate_permission(repo: Arc<RepositoryState>, author: &GithubUse
 
 async fn notify_of_tree_closed(
     repo: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     pr_number: PullRequestNumber,
     priority: u32,
 ) -> anyhow::Result<()> {
@@ -624,7 +624,7 @@ async fn notify_of_tree_closed(
 
 async fn notify_of_tree_open(
     repo: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     pr_number: PullRequestNumber,
 ) -> anyhow::Result<()> {
     repo.client
@@ -640,7 +640,7 @@ async fn notify_of_tree_open(
 #[allow(clippy::too_many_arguments)]
 async fn notify_of_delegation(
     repo: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     pr_db: &PullRequestModel,
     pr_gh: &PullRequest,
     delegator: &str,
@@ -692,7 +692,7 @@ mod tests {
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn default_approve(pool: sqlx::PgPool) {
+    async fn default_approve(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r+").await?;
             insta::assert_snapshot!(
@@ -714,7 +714,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_passing_ci_is_forced(pool: sqlx::PgPool) {
+    async fn approve_with_passing_ci_is_forced(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let workflow = ctx.pr_ci_workflow(());
             ctx.pr_workflow_success(workflow).await?;
@@ -733,7 +733,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_pending_ci_is_tentative(pool: sqlx::PgPool) {
+    async fn approve_with_pending_ci_is_tentative(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.pr_ci_workflow(());
 
@@ -754,7 +754,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_pending_ci_applies_options_immediately(pool: sqlx::PgPool) {
+    async fn approve_with_pending_ci_applies_options_immediately(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.pr_ci_workflow(());
 
@@ -774,7 +774,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_failed_ci_is_immediately_rejected(pool: sqlx::PgPool) {
+    async fn approve_with_failed_ci_is_immediately_rejected(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let workflow = ctx.pr_ci_workflow(());
             ctx.pr_workflow_failure(workflow).await?;
@@ -791,7 +791,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_disabled_merge_queue(pool: sqlx::PgPool) {
+    async fn approve_with_disabled_merge_queue(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::default().with_default_config(
                 r#"
@@ -816,7 +816,7 @@ merge_queue_enabled = false
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn force_approve_bypasses_failed_ci(pool: sqlx::PgPool) {
+    async fn force_approve_bypasses_failed_ci(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let workflow = ctx.pr_ci_workflow(());
             ctx.pr_workflow_failure(workflow).await?;
@@ -838,7 +838,7 @@ merge_queue_enabled = false
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn force_after_approve(pool: sqlx::PgPool) {
+    async fn force_after_approve(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r+").await?;
             ctx.post_comment("@bors force").await?;
@@ -855,7 +855,7 @@ merge_queue_enabled = false
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn force_after_tentative_approve(pool: sqlx::PgPool) {
+    async fn force_after_tentative_approve(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.pr_ci_workflow(());
             ctx.post_comment("@bors r+").await?;
@@ -875,7 +875,7 @@ merge_queue_enabled = false
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn force_without_approve(pool: sqlx::PgPool) {
+    async fn force_without_approve(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors force").await?;
             insta::assert_snapshot!(ctx.get_next_comment_text(()).await?, @":clipboard: Only approved PRs can be forced.");
@@ -889,7 +889,7 @@ merge_queue_enabled = false
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_add_label(pool: sqlx::PgPool) {
+    async fn approve_add_label(pool: sqlx::Pool<crate::database::Db>) {
         let gh = GitHub::default().append_to_default_config(
             r#"
 [labels]
@@ -905,7 +905,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_on_behalf(pool: sqlx::PgPool) {
+    async fn approve_on_behalf(pool: sqlx::Pool<crate::database::Db>) {
         let approve_user_id = 200;
         let approve_user = "user1";
         let mut gh = GitHub::default();
@@ -934,7 +934,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_normalize_approver(pool: sqlx::PgPool) {
+    async fn approve_normalize_approver(pool: sqlx::Pool<crate::database::Db>) {
         let mut gh = GitHub::default();
         gh.add_user(User::new(201, "foo"));
         gh.default_repo()
@@ -961,7 +961,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_normalize_approver_multiple(pool: sqlx::PgPool) {
+    async fn approve_normalize_approver_multiple(pool: sqlx::Pool<crate::database::Db>) {
         let mut gh = GitHub::default();
         for (id, name) in [(202, "foo"), (203, "bar"), (204, "baz")] {
             gh.add_user(User::new(id, name));
@@ -990,7 +990,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_unknown_reviewer(pool: sqlx::PgPool) {
+    async fn approve_with_unknown_reviewer(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             // Approve with a user that doesn't exist
             ctx.post_comment("@bors r=nonexistent-user").await?;
@@ -1012,7 +1012,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_unknown_team(pool: sqlx::PgPool) {
+    async fn approve_with_unknown_team(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r=nonexistent-team").await?;
             insta::assert_snapshot!(
@@ -1033,7 +1033,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_known_team(pool: sqlx::PgPool) {
+    async fn approve_with_known_team(pool: sqlx::Pool<crate::database::Db>) {
         let mut gh = GitHub::default();
         gh.add_team("team1");
 
@@ -1055,7 +1055,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_known_reviewer_different_case(pool: sqlx::PgPool) {
+    async fn approve_with_known_reviewer_different_case(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r=DEFAULT-USER").await?;
             insta::assert_snapshot!(
@@ -1072,7 +1072,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn insufficient_permission_approve(pool: sqlx::PgPool) {
+    async fn insufficient_permission_approve(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment(Comment::from("@bors try").with_author(User::unprivileged()))
                 .await?;
@@ -1086,7 +1086,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn insufficient_permission_set_priority(pool: sqlx::PgPool) {
+    async fn insufficient_permission_set_priority(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment(Comment::from("@bors p=2").with_author(User::unprivileged()))
                 .await?;
@@ -1101,7 +1101,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_while_tree_is_closed(pool: sqlx::PgPool) {
+    async fn approve_while_tree_is_closed(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors treeclosed=100").await?;
             ctx.expect_comments((), 1).await;
@@ -1123,7 +1123,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_while_tree_is_closed_high_priority(pool: sqlx::PgPool) {
+    async fn approve_while_tree_is_closed_high_priority(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors treeclosed=100").await?;
             ctx.expect_comments((), 1).await;
@@ -1143,7 +1143,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_do_not_unnecessarily_modify_labels(pool: sqlx::PgPool) {
+    async fn approve_do_not_unnecessarily_modify_labels(pool: sqlx::Pool<crate::database::Db>) {
         let gh = GitHub::default().append_to_default_config(
             r#"
 [labels]
@@ -1172,7 +1172,7 @@ approved = ["+foo", "+baz", "-bar", "-foo2"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn label_respect_unless(pool: sqlx::PgPool) {
+    async fn label_respect_unless(pool: sqlx::Pool<crate::database::Db>) {
         let gh = GitHub::default().append_to_default_config(
             r#"
 [labels]
@@ -1199,7 +1199,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn unapprove(pool: sqlx::PgPool) {
+    async fn unapprove(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r+").await?;
             insta::assert_snapshot!(
@@ -1226,7 +1226,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn unapprove_lacking_permissions(pool: sqlx::PgPool) {
+    async fn unapprove_lacking_permissions(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.post_comment(Comment::from("@bors r-").with_author(User::unprivileged()))
@@ -1243,7 +1243,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn unapprove_closed_pr(pool: sqlx::PgPool) {
+    async fn unapprove_closed_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.set_pr_status_closed(()).await?;
@@ -1264,7 +1264,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn unapprove_unapproved_pr(pool: sqlx::PgPool) {
+    async fn unapprove_unapproved_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r-").await?;
             insta::assert_snapshot!(
@@ -1277,7 +1277,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn unapprove_author(pool: sqlx::PgPool) {
+    async fn unapprove_author(pool: sqlx::Pool<crate::database::Db>) {
         run_test(
             (pool, GitHub::unauthorized_pr_author()),
             async |ctx: &mut BorsTester| {
@@ -1303,7 +1303,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_priority(pool: sqlx::PgPool) {
+    async fn approve_with_priority(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r+ p=10").await?;
             ctx.expect_comments((), 1).await;
@@ -1318,7 +1318,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_on_behalf_with_priority(pool: sqlx::PgPool) {
+    async fn approve_on_behalf_with_priority(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r=user1 p=10").await?;
             ctx.expect_comments((), 1).await;
@@ -1333,7 +1333,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn set_priority(pool: sqlx::PgPool) {
+    async fn set_priority(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors p=5").await?;
             ctx.wait_for_pr((), |pr| pr.priority == Some(5)).await?;
@@ -1343,7 +1343,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn priority_preserved_after_approve(pool: sqlx::PgPool) {
+    async fn priority_preserved_after_approve(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors p=5").await?;
             ctx.wait_for_pr((), |pr| pr.priority == Some(5)).await?;
@@ -1358,7 +1358,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn priority_overridden_on_approve_with_priority(pool: sqlx::PgPool) {
+    async fn priority_overridden_on_approve_with_priority(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors p=5").await?;
             ctx.wait_for_pr((), |pr| pr.priority == Some(5)).await?;
@@ -1374,7 +1374,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn tree_closed_with_priority(pool: sqlx::PgPool) {
+    async fn tree_closed_with_priority(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors treeclosed=5").await?;
             insta::assert_snapshot!(
@@ -1413,7 +1413,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn tree_closed_with_reason(pool: sqlx::PgPool) {
+    async fn tree_closed_with_reason(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors treeclosed=5 CI is flaky (@infra)")
                 .await?;
@@ -1471,7 +1471,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn tree_open(pool: sqlx::PgPool) {
+    async fn tree_open(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors treeclosed=5").await?;
             ctx.expect_comments((), 1).await;
@@ -1511,7 +1511,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn insufficient_permission_tree_closed(pool: sqlx::PgPool) {
+    async fn insufficient_permission_tree_closed(pool: sqlx::Pool<crate::database::Db>) {
         let gh = GitHub::default();
         gh.default_repo().lock().permissions = Permissions::empty();
 
@@ -1533,7 +1533,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn cannot_approve_without_delegation(pool: sqlx::PgPool) {
+    async fn cannot_approve_without_delegation(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -1551,7 +1551,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn delegate_author(pool: sqlx::PgPool) {
+    async fn delegate_author(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -1579,7 +1579,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn delegatee_can_approve(pool: sqlx::PgPool) {
+    async fn delegatee_can_approve(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -1595,7 +1595,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn delegatee_custom_user_can_approve(pool: sqlx::PgPool) {
+    async fn delegatee_custom_user_can_approve(pool: sqlx::Pool<crate::database::Db>) {
         let user = User::new(1000, "user1");
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author().with_user(user.clone()))
@@ -1619,7 +1619,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn delegate_error_message(pool: sqlx::PgPool) {
+    async fn delegate_error_message(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -1632,7 +1632,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn delegatee_can_try(pool: sqlx::PgPool) {
+    async fn delegatee_can_try(pool: sqlx::Pool<crate::database::Db>) {
         let gh = BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -1655,7 +1655,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn delegatee_can_set_priority(pool: sqlx::PgPool) {
+    async fn delegatee_can_set_priority(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -1671,7 +1671,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn delegate_insufficient_permission(pool: sqlx::PgPool) {
+    async fn delegate_insufficient_permission(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -1689,7 +1689,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn undelegate_by_reviewer(pool: sqlx::PgPool) {
+    async fn undelegate_by_reviewer(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -1712,7 +1712,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn undelegate_by_delegatee(pool: sqlx::PgPool) {
+    async fn undelegate_by_delegatee(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -1731,7 +1731,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn reviewer_unapprove_delegated_approval(pool: sqlx::PgPool) {
+    async fn reviewer_unapprove_delegated_approval(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -1757,7 +1757,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn non_author_cannot_use_delegation(pool: sqlx::PgPool) {
+    async fn non_author_cannot_use_delegation(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -1776,7 +1776,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn delegate_insufficient_permission_try_user(pool: sqlx::PgPool) {
+    async fn delegate_insufficient_permission_try_user(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .run_test(async |ctx: &mut BorsTester| {
                 ctx.post_comment(Comment::from("@bors delegate+").with_author(User::try_user()))
@@ -1791,7 +1791,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_rollup_value(pool: sqlx::PgPool) {
+    async fn approve_with_rollup_value(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r+ rollup=never").await?;
             ctx.expect_comments((), 1).await;
@@ -1806,7 +1806,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_rollup_bare(pool: sqlx::PgPool) {
+    async fn approve_with_rollup_bare(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r+ rollup").await?;
             ctx.expect_comments((), 1).await;
@@ -1821,7 +1821,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_rollup_bare_maybe(pool: sqlx::PgPool) {
+    async fn approve_with_rollup_bare_maybe(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r+ rollup-").await?;
             ctx.expect_comments((), 1).await;
@@ -1835,7 +1835,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_priority_rollup(pool: sqlx::PgPool) {
+    async fn approve_with_priority_rollup(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r+ p=10 rollup=never").await?;
             ctx.expect_comments((), 1).await;
@@ -1851,7 +1851,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_with_note(pool: sqlx::PgPool) {
+    async fn approve_with_note(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment(r#"@bors r+ rollup=never p=5 note="foo bar""#)
                 .await?;
@@ -1868,7 +1868,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_on_behalf_with_rollup_bare(pool: sqlx::PgPool) {
+    async fn approve_on_behalf_with_rollup_bare(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r=user1 rollup").await?;
             ctx.expect_comments((), 1).await;
@@ -1882,7 +1882,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_on_behalf_with_rollup_value(pool: sqlx::PgPool) {
+    async fn approve_on_behalf_with_rollup_value(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r=user1 rollup=always").await?;
             ctx.expect_comments((), 1).await;
@@ -1896,7 +1896,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_on_behalf_with_priority_rollup_value(pool: sqlx::PgPool) {
+    async fn approve_on_behalf_with_priority_rollup_value(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r=user1 rollup=always priority=10")
                 .await?;
@@ -1912,7 +1912,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn set_rollup_default(pool: sqlx::PgPool) {
+    async fn set_rollup_default(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors rollup").await?;
             ctx.wait_for_pr((), |pr| pr.rollup == Some(RollupMode::Always))
@@ -1923,7 +1923,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn set_rollup_with_value(pool: sqlx::PgPool) {
+    async fn set_rollup_with_value(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors rollup=maybe").await?;
             ctx.wait_for_pr((), |pr| pr.rollup == Some(RollupMode::Maybe))
@@ -1934,7 +1934,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn set_rollup_try_permissions(pool: sqlx::PgPool) {
+    async fn set_rollup_try_permissions(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment(Comment::new((), "@bors rollup=never").with_author(User::try_user()))
                 .await?;
@@ -1946,7 +1946,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_preserved_after_approve(pool: sqlx::PgPool) {
+    async fn rollup_preserved_after_approve(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors rollup").await?;
             ctx.wait_for_pr((), |pr| pr.rollup == Some(RollupMode::Always))
@@ -1965,7 +1965,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rollup_overridden_on_approve_with_rollup(pool: sqlx::PgPool) {
+    async fn rollup_overridden_on_approve_with_rollup(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors rollup=never").await?;
             ctx.wait_for_pr((), |pr| pr.rollup == Some(RollupMode::Never))
@@ -1985,7 +1985,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn set_rollup_with_note(pool: sqlx::PgPool) {
+    async fn set_rollup_with_note(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors rollup=never foo bar").await?;
             ctx.pr(())
@@ -1999,7 +1999,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn set_priority_with_note(pool: sqlx::PgPool) {
+    async fn set_priority_with_note(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors p=5 foo").await?;
             ctx.pr(())
@@ -2013,7 +2013,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn override_note(pool: sqlx::PgPool) {
+    async fn override_note(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment("@bors r+ note=foo").await?;
             ctx.expect_comments((), 1).await;
@@ -2030,7 +2030,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_store_sha(pool: sqlx::PgPool) {
+    async fn approve_store_sha(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx.pr(()).await.get_gh_pr();
             ctx.approve(()).await?;
@@ -2043,7 +2043,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn reapproved_pr_uses_latest_sha(pool: sqlx::PgPool) {
+    async fn reapproved_pr_uses_latest_sha(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             let pr = ctx.pr(()).await.get_gh_pr();
             ctx.approve(()).await?;
@@ -2066,7 +2066,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn delegate_try(pool: sqlx::PgPool) {
+    async fn delegate_try(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -2090,7 +2090,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn delegate_try_legacy(pool: sqlx::PgPool) {
+    async fn delegate_try_legacy(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -2114,7 +2114,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn delegated_try_can_build(pool: sqlx::PgPool) {
+    async fn delegated_try_can_build(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -2135,7 +2135,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn delegated_try_can_not_approve(pool: sqlx::PgPool) {
+    async fn delegated_try_can_not_approve(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -2163,7 +2163,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn delegate_custom_user(pool: sqlx::PgPool) {
+    async fn delegate_custom_user(pool: sqlx::Pool<crate::database::Db>) {
         let user = User::new(1000, "user1");
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author().with_user(user.clone()))
@@ -2189,7 +2189,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn delegate_invalid_user(pool: sqlx::PgPool) {
+    async fn delegate_invalid_user(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::unauthorized_pr_author())
             .run_test(async |ctx: &mut BorsTester| {
@@ -2206,7 +2206,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn multiple_commands_in_one_comment(pool: sqlx::PgPool) {
+    async fn multiple_commands_in_one_comment(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment(
                 r#"
@@ -2227,7 +2227,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_draft_pr(pool: sqlx::PgPool) {
+    async fn approve_draft_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx
                 .set_pr_status_draft(())
@@ -2241,7 +2241,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_closed_pr(pool: sqlx::PgPool) {
+    async fn approve_closed_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx
                 .set_pr_status_closed(())
@@ -2255,7 +2255,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_merged_pr(pool: sqlx::PgPool) {
+    async fn approve_merged_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx
                 .set_pr_status_merged(())
@@ -2269,7 +2269,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_wip_pr(pool: sqlx::PgPool) {
+    async fn approve_wip_pr(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.edit_pr((), |pr| {
                 pr.title = "[do not merge] CI experiments".to_string();
@@ -2288,7 +2288,7 @@ approved = { modifications = ["+foo", "+baz"], unless = ["label1", "label2"] }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_pr_with_blocked_label(pool: sqlx::PgPool) {
+    async fn approve_pr_with_blocked_label(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::default().append_to_default_config(
                 r#"
@@ -2317,7 +2317,7 @@ labels_blocking_approval = ["proposed-final-comment-period"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_pr_with_blocked_labels(pool: sqlx::PgPool) {
+    async fn approve_pr_with_blocked_labels(pool: sqlx::Pool<crate::database::Db>) {
         BorsBuilder::new(pool)
             .github(GitHub::default().append_to_default_config(
                 r#"
@@ -2348,7 +2348,7 @@ labels_blocking_approval = ["proposed-final-comment-period", "final-comment-peri
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn tentative_approval_eagerly_applies_labels(pool: sqlx::PgPool) {
+    async fn tentative_approval_eagerly_applies_labels(pool: sqlx::Pool<crate::database::Db>) {
         let gh = GitHub::default().append_to_default_config(
             r#"
 [labels]
@@ -2365,7 +2365,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn unapprove_running_auto_build_pr_comment(pool: sqlx::PgPool) {
+    async fn unapprove_running_auto_build_pr_comment(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -2387,7 +2387,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn unapprove_running_auto_build_pr_failed_comment(pool: sqlx::PgPool) {
+    async fn unapprove_running_auto_build_pr_failed_comment(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.modify_repo((), |pr| pr.workflow_cancel_error = true);
 
@@ -2409,7 +2409,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn unapprove_running_auto_build_updates_check_run(pool: sqlx::PgPool) {
+    async fn unapprove_running_auto_build_updates_check_run(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -2431,7 +2431,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_pr_with_merge_conflict_dirty(pool: sqlx::PgPool) {
+    async fn approve_pr_with_merge_conflict_dirty(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| {
                 pr.mergeable_state = OctocrabMergeableState::Dirty;
@@ -2445,7 +2445,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn approve_pr_with_merge_conflict_blocked(pool: sqlx::PgPool) {
+    async fn approve_pr_with_merge_conflict_blocked(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.modify_pr_in_gh((), |pr| {
                 pr.mergeable_state = OctocrabMergeableState::Blocked;
@@ -2462,7 +2462,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn reapprove_works_as_retry(pool: sqlx::PgPool) {
+    async fn reapprove_works_as_retry(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.approve(()).await?;
             ctx.start_auto_build(()).await?;
@@ -2484,7 +2484,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn rust_timer_permissions(pool: sqlx::PgPool) {
+    async fn rust_timer_permissions(pool: sqlx::Pool<crate::database::Db>) {
         let github = GitHub::default();
 
         // Rust-timer has `try` permissions
@@ -2520,7 +2520,7 @@ approved = ["+approved"]
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn self_approve(pool: sqlx::PgPool) {
+    async fn self_approve(pool: sqlx::Pool<crate::database::Db>) {
         run_test(pool, async |ctx: &mut BorsTester| {
             ctx.post_comment(Comment::new((), "@bors r+").with_author(User::default_pr_author()))
                 .await?;

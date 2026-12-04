@@ -19,7 +19,7 @@ pub use bors::{
     BorsContext, CommandParser, Git, RepositoryStore, event::BorsGlobalEvent,
     event::BorsRepositoryEvent,
 };
-pub use database::{PgDbClient, TreeState};
+pub use database::{DbClient, DbPool, TreeState, connect_database};
 pub use ec2::Ec2Context;
 pub use github::{
     AppError, OAuthClient, OAuthConfig, WebhookSecret, api::create_github_client,
@@ -37,8 +37,11 @@ pub use zulip::ZulipClient;
 /// This makes tests much faster to rebuild, otherwise each test would load the migrations and
 /// crucially include their copy in the source code for each test, which bloats the binary and
 /// makes compilation slower.
-#[cfg(test)]
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
+#[cfg(all(test, feature = "postgres"))]
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+
+#[cfg(all(test, feature = "sqlite"))]
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations-sqlite");
 
 #[cfg(test)]
 mod tests;

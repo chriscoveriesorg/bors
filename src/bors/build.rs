@@ -1,4 +1,4 @@
-use crate::PgDbClient;
+use crate::DbClient;
 use crate::bors::merge_queue::{ConfigCheckError, sanity_check_config};
 use crate::bors::{BuildKind, RepositoryState, WorkflowRun};
 use crate::database::{
@@ -39,7 +39,7 @@ pub enum CancelBuildConclusion {
 /// priority.
 pub async fn cancel_build(
     client: &GithubRepositoryClient,
-    db: &PgDbClient,
+    db: &DbClient,
     build: &BuildModel,
     conclusion: CancelBuildConclusion,
 ) -> Result<Vec<WorkflowModel>, CancelBuildError> {
@@ -116,7 +116,7 @@ pub async fn get_failed_jobs(
 /// Load workflows for the given build both from the DB and GitHub, and consolidate their state.
 pub async fn load_workflow_runs(
     repo: &RepositoryState,
-    db: &PgDbClient,
+    db: &DbClient,
     build: &BuildModel,
 ) -> anyhow::Result<Vec<WorkflowRun>> {
     // Load the workflow runs that we know about from the DB. We know about workflow runs for
@@ -229,7 +229,7 @@ pub enum StartBuildError {
 /// 4. Record the build.
 /// 5. Create and record a check run.
 pub async fn start_build(
-    db: &PgDbClient,
+    db: &DbClient,
     repo: &RepositoryState,
     proof: &ExclusiveLockProof,
     context: StartBuildContext,
